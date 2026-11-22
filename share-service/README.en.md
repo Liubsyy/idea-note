@@ -6,7 +6,7 @@ A portable Markdown sharing service with a reader, publishing API, and administr
 
 ## Run locally
 
-Local execution and automated tests require Node.js 24 or newer, with no Docker or Cloudflare account required. Docker is an optional deployment method. From the Idea Note repository root:
+Local execution and automated tests support Node.js 22 (at least 22.22.2), 24 (at least 24.15.0), or 26 and newer, matching the current dependencies' requirements. No Docker or Cloudflare account is required. Docker is an optional deployment method. From the Idea Note repository root:
 
 ```sh
 npm ci

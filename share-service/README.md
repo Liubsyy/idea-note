@@ -6,7 +6,7 @@
 
 ## 开发与运行
 
-本机运行和自动化测试均不需要 Docker，也不需要 Cloudflare 账号。需要 Node.js 24 或更新版本；Docker 仅作为可选的部署方式。在 Idea Note 仓库根目录执行：
+本机运行和自动化测试均不需要 Docker，也不需要 Cloudflare 账号。支持 Node.js 22（至少 22.22.2）、24（至少 24.15.0）或 26 及以上版本；此版本范围与当前依赖的要求一致。Docker 仅作为可选的部署方式。在 Idea Note 仓库根目录执行：
 
 ```sh
 npm ci
