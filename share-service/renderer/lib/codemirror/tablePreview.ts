@@ -292,18 +292,69 @@ function renderCell(
     const end = `\uE002${i}\uE003`;
     marked = `${marked.slice(0, from)}${start}${marked.slice(from, to)}${end}${marked.slice(to)}`;
   }
-  let html = renderInlineHtml(marked);
-  for (let i = 0; i < highlights.length; i++) {
-    const cls = highlights[i].selected
-      ? "cm-searchMatch cm-searchMatch-selected"
-      : "cm-searchMatch";
-    html = html
-      .split(`\uE000${i}\uE001`)
-      .join(`<span class="${cls}">`)
-      .split(`\uE002${i}\uE003`)
-      .join("</span>");
+  el.innerHTML = sanitizeHtml(renderInlineHtml(marked));
+  if (highlights.length) applyCellHighlights(el, highlights);
+}
+
+const CELL_MARKER = /\uE000(\d+)\uE001|\uE002(\d+)\uE003/g;
+
+/**
+ * Turn the match markers left by renderCell into highlight spans. This runs on
+ * the parsed DOM, not the HTML string: a match can sit in source that renders
+ * into an attribute (a link URL becomes title/data-href, an image path its
+ * src), and splicing `<span class="\u2026">` into an attribute value closes it at
+ * the first quote and spills the rest of the tag out as text. Markers in
+ * attributes are just dropped \u2014 that text isn't visible, so neither is the
+ * match, the same as for the editor's own hidden source.
+ */
+function applyCellHighlights(
+  root: HTMLElement,
+  highlights: readonly CellHighlight[],
+): void {
+  for (const node of root.querySelectorAll("*"))
+    for (const attr of [...node.attributes])
+      if (/[\uE000-\uE003]/.test(attr.value))
+        node.setAttribute(attr.name, attr.value.replace(CELL_MARKER, ""));
+
+  const texts: Text[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) texts.push(walker.currentNode as Text);
+  // A match whose end marker went into an attribute (it ran on into a URL)
+  // is closed at the end of the text node it started in, instead of
+  // highlighting the rest of the cell.
+  const closed = new Set<number>();
+  for (const text of texts)
+    for (const m of text.data.matchAll(CELL_MARKER))
+      if (m[2] !== undefined) closed.add(Number(m[2]));
+
+  // Matches may start and end in different text nodes (e.g. across a bold
+  // boundary); every piece in between gets its own span.
+  let open: number | null = null;
+  for (const text of texts) {
+    const value = text.data;
+    if (open === null && !/[\uE000-\uE003]/.test(value)) continue;
+    const frag = document.createDocumentFragment();
+    const push = (s: string) => {
+      if (!s) return;
+      if (open === null) return void frag.append(s);
+      const span = document.createElement("span");
+      span.className = highlights[open]?.selected
+        ? "cm-searchMatch cm-searchMatch-selected"
+        : "cm-searchMatch";
+      span.textContent = s;
+      frag.append(span);
+    };
+    let last = 0;
+    for (const m of value.matchAll(CELL_MARKER)) {
+      push(value.slice(last, m.index));
+      last = m.index! + m[0].length;
+      if (m[1] !== undefined) open = Number(m[1]);
+      else if (open === Number(m[2])) open = null;
+    }
+    push(value.slice(last));
+    if (open !== null && !closed.has(open)) open = null;
+    text.replaceWith(frag);
   }
-  el.innerHTML = sanitizeHtml(html);
 }
 
 /**

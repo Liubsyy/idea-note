@@ -996,6 +996,52 @@
   width: 13px;
   height: 13px;
 }
+/* A file chip inside a sentence: a light pill that sits on the text baseline
+   at body-text height, with no reserved gutter. Its source button lives inside
+   the chip, after the label, and only appears while the chip is hovered,
+   focused or selected. A chip alone on its line keeps the card look and the
+   gutter button above. */
+.cm-line:not(.cm-md-resource-line) .cm-md-resource-file {
+  margin-left: 0;
+  max-width: 100%;
+  gap: 4px;
+  padding: 0 6px;
+  border-color: transparent;
+  border-radius: 5px;
+  font-size: 0.95em;
+  line-height: 1.45;
+  vertical-align: baseline;
+  align-items: baseline;
+}
+.cm-line:not(.cm-md-resource-line) .cm-md-resource-file .cm-md-resource-icon {
+  align-self: center;
+}
+.cm-line:not(.cm-md-resource-line) .cm-md-resource-file .cm-md-resource-icon svg {
+  width: 15px;
+  height: 15px;
+}
+.cm-line:not(.cm-md-resource-line) .cm-md-resource-file .cm-md-resource-source {
+  position: static;
+  order: 1;
+  align-self: center;
+  display: none;
+  width: 22px;
+  height: 18px;
+  margin: 0 -4px 0 0;
+  padding-left: 4px;
+  border-left: 1px solid color-mix(in srgb, var(--text-muted) 35%, transparent);
+  border-radius: 0 4px 4px 0;
+  opacity: 0.75;
+}
+.cm-line:not(.cm-md-resource-line) .cm-md-resource-file:hover .cm-md-resource-source,
+.cm-line:not(.cm-md-resource-line) .cm-md-resource-file:focus-within .cm-md-resource-source,
+.cm-line:not(.cm-md-resource-line) .cm-md-resource-file.cm-md-resource-selected .cm-md-resource-source {
+  display: grid;
+}
+.cm-line:not(.cm-md-resource-line) .cm-md-resource-file .cm-md-resource-source svg {
+  width: 12px;
+  height: 12px;
+}
 /* The cell being edited keeps its raw source as invisible text: it is what
    sizes the column while the textarea on top of it shows the same text. */
 .cm-md-table th.cm-md-cell-editing,

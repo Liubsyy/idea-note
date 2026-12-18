@@ -4,11 +4,19 @@
 
 **简体中文**
 
-- 新增项目标签：多个项目可在同一窗口中通过左侧竖栏切换，支持拖出为新窗口、拖动合并、一键合并所有窗口，并在打开时自动去重。
+- 新增项目标签，可在同一窗口切换多个项目，支持拖拽拆分与合并窗口。
+- 修复编辑器搜索时行内代码高亮被遮挡、命中前后出现间隙的问题。
+- 修复搜索词命中表格内链接地址时单元格显示错乱的问题。
+- 优化实时预览：行内代码、加粗、链接等只在光标进入时显示源码，不再整行展开。
+- 优化句中文件链接样式：更轻量、与正文对齐，源码按钮悬停时显示在链接内。
 
 **English**
 
-- Added project tabs: switch between projects in one window from the left rail, drag a tab out into a new window or onto another to merge, merge all windows at once, and reopen an already-open project instead of duplicating it.
+- Added project tabs to switch between projects in one window, with drag to split or merge windows.
+- Fixed editor search highlights being hidden inside inline code and leaving gaps around the match.
+- Fixed table cells rendering garbled when a search term matched a link URL.
+- Improved live preview: inline code, bold, links, etc. reveal their source only when the cursor enters them, instead of the whole line.
+- Refined file links inside sentences: lighter, aligned with the text, with the source button shown inside the link on hover.
 
 ## 1.3.0
 

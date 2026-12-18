@@ -2,12 +2,14 @@ import { localizeElement } from "../../i18n/dom.ts";
 import { tr } from "../../i18n/core.ts";
 // Typora/Obsidian-style live preview for CodeMirror 6.
 //
-// The document is always markdown source. We walk the Lezer syntax tree and,
-// for every line that the selection does NOT touch, hide the markdown markers
-// and render the result (big headings, bold text, real images, …). On the
-// line(s) the cursor is on, markers stay visible so you edit raw markdown —
-// exactly the Typora hybrid behavior. Images and local file links stay rendered
-// until their source button is explicitly pressed.
+// The document is always markdown source. We walk the Lezer syntax tree, hide
+// the markdown markers and render the result (big headings, bold text, real
+// images, …). Line-level markers (`## `, `> `, list bullets, task boxes, `---`,
+// code fences) reappear on every line the selection touches. Inline elements
+// (emphasis, strikethrough, `code`, links, `$math$`, escapes, `<br>`) reveal
+// their source only when the selection touches that element itself, so the
+// rest of the cursor line keeps its rendered layout. Images and local file
+// links stay rendered until their source button is explicitly pressed.
 
 import {
   codeFolding,
@@ -18,7 +20,7 @@ import {
   syntaxTree,
   syntaxTreeAvailable,
 } from "@codemirror/language";
-import { EditorState, Range, StateEffect, type Line } from "@codemirror/state";
+import { EditorState, Prec, Range, StateEffect, type Line } from "@codemirror/state";
 import {
   Decoration,
   DecorationSet,
@@ -76,6 +78,42 @@ function activeLineSet(state: EditorState): Set<number> {
     for (let n = a; n <= b; n++) set.add(n);
   }
   return set;
+}
+
+/** Inline elements whose markers reveal per element rather than per line. */
+const INLINE_ELEMENTS = new Set([
+  "Emphasis",
+  "StrongEmphasis",
+  "Strikethrough",
+  "InlineCode",
+  "Link",
+  "Autolink",
+  "Image",
+]);
+/** Marker nodes that belong to their parent inline element. */
+const INLINE_MARKS = new Set([
+  "EmphasisMark",
+  "StrikethroughMark",
+  "CodeMark",
+  "LinkMark",
+  "URL",
+  "LinkTitle",
+  "LinkLabel",
+]);
+/** Inline nodes rendered as a whole, so they are their own reveal scope. */
+const SELF_INLINE = new Set(["Escape", "InlineMath", "HTMLTag"]);
+
+/**
+ * The inline element whose source a node belongs to, or null when the node is
+ * line-level (headings, quotes, lists, code fences, `[ref]: url` lines …) and
+ * keeps the per-line reveal. A CodeMark under FencedCode, for example, has no
+ * inline parent and stays line-based.
+ */
+function inlineScope(node: SyntaxNode): SyntaxNode | null {
+  if (SELF_INLINE.has(node.name)) return node;
+  if (!INLINE_MARKS.has(node.name)) return null;
+  const parent = node.parent;
+  return parent && INLINE_ELEMENTS.has(parent.name) ? parent : null;
 }
 
 const FENCE_RE = /^\s*(`{3,}|~{3,})/;
@@ -355,7 +393,16 @@ const HEADING_CLASS: Record<string, string> = {
   ATXHeading6: "cm-md-h6",
 };
 
-function buildDecorations(view: EditorView): DecorationSet {
+type PreviewDecorations = {
+  /** Line classes, hidden markers and widgets. */
+  main: DecorationSet;
+  /** Inline marks that carry their own box (padding, background). They are
+   * provided at the lowest precedence so they wrap every other mark — see
+   * {@link livePreviewMarks}. */
+  outer: DecorationSet;
+};
+
+function buildDecorations(view: EditorView): PreviewDecorations {
   const { state } = view;
   // Only reveal source on the cursor line while the editor is focused; an
   // unfocused editor (e.g. a freshly opened file) renders everything and shows
@@ -365,11 +412,20 @@ function buildDecorations(view: EditorView): DecorationSet {
     view.hasFocus && !state.readOnly
       ? activeLineSet(state)
       : new Set<number>();
+  // Ranges that reveal an inline element they touch (edges included, so a
+  // caret right beside a marker can still reach and edit it).
+  const inlineRanges: { from: number; to: number }[] =
+    view.hasFocus && !state.readOnly ? [...state.selection.ranges] : [];
   const resourceSource = state.field(resourceSourceField, false);
-  if (resourceSource && !state.readOnly)
+  if (resourceSource && !state.readOnly) {
     for (let n = state.doc.lineAt(resourceSource.from).number;
       n <= state.doc.lineAt(resourceSource.to).number; n++) active.add(n);
+    inlineRanges.push(resourceSource);
+  }
+  const inlineActive = (from: number, to: number) =>
+    inlineRanges.some((r) => r.from <= to && r.to >= from);
   const ranges: Range<Decoration>[] = [];
+  const outer: Range<Decoration>[] = [];
 
   // Markdown parsing is async/incremental: right after a file opens the tree
   // may not yet cover the whole doc. Force it forward (bounded) so blocks below
@@ -622,8 +678,12 @@ function buildDecorations(view: EditorView): DecorationSet {
           }
         }
 
+        // Inline markers reveal only when the selection touches their element;
+        // line-level markers reveal for the whole cursor line.
+        const scope = inlineScope(node.node);
+        const shown = scope ? inlineActive(scope.from, scope.to) : revealed;
         // Images and local file links only reveal source through their button.
-        if (revealed && name !== "Image" && name !== "Link") return;
+        if (shown && name !== "Image" && name !== "Link") return;
 
         switch (name) {
           case "Link": {
@@ -764,7 +824,7 @@ function buildDecorations(view: EditorView): DecorationSet {
               else if (list.name === "OrderedList")
                 // Ordered marker keeps its `1.` text; add a gap after it so the
                 // spacing matches the bullet list.
-                ranges.push(
+                outer.push(
                   Decoration.mark({ class: "cm-md-ol-mark" }).range(nFrom, nTo),
                 );
             }
@@ -997,12 +1057,15 @@ function buildDecorations(view: EditorView): DecorationSet {
           isInlineSecret(state.doc.sliceString(node.from, node.to))
         )
           return;
-        ranges.push(Decoration.mark({ class: cls }).range(node.from, node.to));
+        outer.push(Decoration.mark({ class: cls }).range(node.from, node.to));
       },
     });
   }
 
-  return Decoration.set(ranges, true);
+  return {
+    main: Decoration.set(ranges, true),
+    outer: Decoration.set(outer, true),
+  };
 }
 
 const INLINE_CLASS: Record<string, string> = {
@@ -1017,8 +1080,9 @@ const INLINE_CLASS: Record<string, string> = {
 const livePreviewPlugin = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet;
+    outer: DecorationSet;
     constructor(view: EditorView) {
-      this.decorations = buildDecorations(view);
+      ({ main: this.decorations, outer: this.outer } = buildDecorations(view));
     }
     update(u: ViewUpdate) {
       if (
@@ -1035,13 +1099,28 @@ const livePreviewPlugin = ViewPlugin.fromClass(
           t.effects.some((e) => e.is(parseAdvanced) || e.is(codeRunnersChanged) || e.is(setResourceSource)),
         )
       ) {
-        this.decorations = buildDecorations(u.view);
+        ({ main: this.decorations, outer: this.outer } = buildDecorations(u.view));
       }
     }
   },
   {
     decorations: (v) => v.decorations,
   },
+);
+
+/* Mark decorations nest by precedence: the higher-precedence one becomes the
+   inner element and the lower one is split around it. @codemirror/search
+   registers its match highlighter at Prec.low, so at default precedence the
+   inline-code pill sat *inside* .cm-searchMatch — its opaque background hid
+   the highlight, and the pill was cut at the match edges (and at the hidden
+   backticks), each piece repeating the padding/radius as a visible gap. The
+   same split put the ordered-list marker's padding between "1" and ".".
+   Providing these marks at Prec.lowest keeps them whole, outside every other
+   mark. */
+const livePreviewMarks = Prec.lowest(
+  EditorView.decorations.of(
+    (view) => view.plugin(livePreviewPlugin)?.outer ?? Decoration.none,
+  ),
 );
 
 const codeBlockFolding = codeFolding({
@@ -1077,7 +1156,7 @@ export function defaultComponentFoldEffects(state: EditorState) {
   return effects;
 }
 
-export const livePreview = [resourceSourceField, resourceSelectionHighlight, codeBlockFolding, livePreviewPlugin];
+export const livePreview = [resourceSourceField, resourceSelectionHighlight, codeBlockFolding, livePreviewPlugin, livePreviewMarks];
 
 /**
  * Dispatched by {@link syntaxParseDriver} once async parsing has advanced, so
