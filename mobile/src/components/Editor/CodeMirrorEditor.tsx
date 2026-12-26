@@ -26,6 +26,7 @@ import { paragraphSoftWrap } from "../../lib/codemirror/paragraphWrap";
 import { editorSearch } from "../../lib/codemirror/searchPanel";
 import { buildEditorKeymap, commandTitle } from "../../lib/codemirror/keybindings";
 import { tablePreview } from "../../lib/codemirror/tablePreview";
+import { tapCaret } from "../../lib/codemirror/tapCaret";
 import { markdownLinkClick } from "../../lib/codemirror/linkClick";
 import { resourceClipboard } from "../../lib/codemirror/resourceClipboard";
 import { htmlPreview } from "../../lib/codemirror/htmlPreview";
@@ -223,6 +224,7 @@ export function CodeMirrorEditor({ active = true }: { active?: boolean }) {
       // line boxes instead (colored via the theme's `.cm-content ::selection`),
       // which lines up with the code card and shows over its opaque background.
       dropCursor(),
+      tapCaret,
       EditorState.allowMultipleSelections.of(true),
       EditorView.lineWrapping,
       cmHighlighting,
