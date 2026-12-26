@@ -17,7 +17,9 @@ const fit = () => {
   if (!viewport) return;
   document.documentElement.style.setProperty("--app-height", `${viewport.height}px`);
   document.documentElement.style.setProperty("--app-top", `${viewport.offsetTop}px`);
-  document.documentElement.classList.toggle("keyboard-open", window.innerHeight - viewport.height > 120);
+  // iOS 上 innerHeight 会跟着键盘一起变小，要和不受键盘影响的 clientHeight 比。
+  const { classList, clientHeight } = document.documentElement;
+  classList.toggle("keyboard-open", clientHeight - viewport.height > 120);
 };
 viewport?.addEventListener("resize", fit);
 viewport?.addEventListener("scroll", fit);

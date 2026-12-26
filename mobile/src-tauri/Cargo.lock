@@ -1858,6 +1858,7 @@ dependencies = [
  "chardetng",
  "encoding_rs",
  "libc",
+ "objc2",
  "rand",
  "serde",
  "serde_json",
