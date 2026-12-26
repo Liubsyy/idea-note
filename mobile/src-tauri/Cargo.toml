@@ -1,0 +1,46 @@
+[package]
+name = "idea-note-mobile"
+version = "0.1.0"
+description = "Idea Note 移动端"
+authors = ["liubsyy"]
+edition = "2021"
+rust-version = "1.94"
+resolver = "3"
+
+[lib]
+name = "idea_note_mobile_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-opener = "2"
+tauri-plugin-clipboard-manager = "~2.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+encoding_rs = "0.8"
+chardetng = "0.1"
+
+# 笔记加密（crypto.rs），和电脑版用同样的算法和版本，两端才能互相解开。
+chacha20poly1305 = "0.10"
+argon2 = "0.5"
+zeroize = { version = "1", features = ["derive"] }
+rand = "0.8"
+base64 = "0.22"
+
+[target."cfg(unix)".dependencies]
+libc = "0.2"
+
+# Argon2 在未优化的构建里要跑好几秒，调试时也给依赖开优化。
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

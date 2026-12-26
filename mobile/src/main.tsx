@@ -1,0 +1,32 @@
+import "./lib/share/renderRuntime";
+import ReactDOM from "react-dom/client";
+import App from "./App";
+import { listenForLeaving, useAppStore } from "./store/useAppStore";
+import "./styles/globals.css";
+import "./styles/mobile.css";
+
+// 深浅色跟随系统。
+const dark = matchMedia("(prefers-color-scheme: dark)");
+const applyScheme = () => document.documentElement.classList.toggle("dark", dark.matches);
+dark.addEventListener("change", applyScheme);
+applyScheme();
+
+// 键盘弹出时，可见区域变小，整个界面跟着缩到键盘上方，格式栏就贴着键盘。
+const viewport = window.visualViewport;
+const fit = () => {
+  if (!viewport) return;
+  document.documentElement.style.setProperty("--app-height", `${viewport.height}px`);
+  document.documentElement.style.setProperty("--app-top", `${viewport.offsetTop}px`);
+  document.documentElement.classList.toggle("keyboard-open", window.innerHeight - viewport.height > 120);
+};
+viewport?.addEventListener("resize", fit);
+viewport?.addEventListener("scroll", fit);
+fit();
+
+listenForLeaving();
+void useAppStore.getState().init().catch((e) => {
+  useAppStore.setState({ ready: true });
+  useAppStore.getState().showToast(`启动失败：${String(e)}`, "error");
+});
+
+ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<App />);
