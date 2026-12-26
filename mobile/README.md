@@ -32,33 +32,49 @@ npm run tauri:dev
 
 ### iOS 模拟器
 
-只能在 macOS 上运行，需要先准备：
+需要 macOS 和 [Xcode](https://developer.apple.com/xcode/)，先安装模拟器和工具：
 
-- [Xcode](https://developer.apple.com/xcode/)，以及 iOS 模拟器：`xcodebuild -downloadPlatform iOS`（约 9 GB）
-- [XcodeGen](https://github.com/yonaskolb/XcodeGen)、CocoaPods 和 libimobiledevice：`brew install xcodegen cocoapods libimobiledevice`
+```bash
+xcodebuild -downloadPlatform iOS
+brew install xcodegen cocoapods libimobiledevice
+```
 
-首次运行先生成 iOS 工程。工程在 `src-tauri/gen/apple`，不提交到 git，换电脑要重新生成：
+首次运行先生成 iOS 工程，并换上应用图标：
 
 ```bash
 npm run tauri ios init
+cp src-tauri/icons/ios/*.png src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset/
 ```
 
-Intel Mac 还要多做一步，否则启动时会报 `Signing for "idea-note-mobile_iOS" requires a development team`：在 `src-tauri/gen/apple/project.yml` 的 `ARCHS:` 下面加一行，缩进和它对齐，然后在该目录里运行 `xcodegen`。加上后这份工程只能用于模拟器，要在真机上运行时去掉。
+Intel Mac 还要在 `src-tauri/gen/apple/project.yml` 的 `ARCHS:` 下面加一行 `SUPPORTED_PLATFORMS: iphonesimulator`（缩进对齐），再在该目录运行 `xcodegen`。
 
-```yaml
-SUPPORTED_PLATFORMS: iphonesimulator
-```
-
-启动，名称换成 `xcrun simctl list devices available` 里列出的任意一台：
+启动：
 
 ```bash
 npm run tauri ios dev "iPhone 16e"
 ```
 
-- 和 `npm run tauri:dev` 共用 1450 端口，不能同时运行。
-- 第一次打开可能白屏一两分钟，是系统在编译图形着色器；之后仍是白屏就重启应用。
-- 没有连接真机时，Tauri 会尝试用 Homebrew 安装 `ios-deploy`。它只用于真机，装不上也不影响模拟器。
-- Homebrew 不再为 Intel Mac 提供预编译包，上面三个工具要从源码编译，很慢。XcodeGen 可以直接下载[官方发布包](https://github.com/yonaskolb/XcodeGen/releases)安装；另外两个在模拟器里用不到，但 `ios init` 会检查 `pod` 和 `idevicesyslog` 命令是否存在。
+### 安装到 iPhone（正式版）
+
+工具和上一节相同，另外做一次准备：
+
+- 在 Xcode → Settings → Accounts 登录 Apple ID，点 Manage Certificates → `+` → Apple Development 创建证书。免费账号也可以。
+- 用数据线连上 iPhone 并点“信任”，在 Xcode → Window → Devices and Simulators 里能看到它。
+- 在 iPhone 的“设置 → 隐私与安全性”里打开“开发者模式”。
+
+之后每次安装或更新，插上手机并解锁，运行：
+
+```bash
+npm run iphone
+```
+
+它会自动识别团队和手机，打包正式版并覆盖安装。第一次安装后，在 iPhone 的“设置 → 通用 → VPN 与设备管理”里信任自己的证书才能打开。
+
+- 免费账号的签名 7 天后过期，过期后应用打不开，笔记还在。再运行一次就恢复。
+- 不要先删除应用再装：笔记只存在手机里，删除应用会一起删掉。
+- 连着多台手机时，用 `IPHONE="手机名称" npm run iphone` 指定。
+- 不能和模拟器调试同时运行。
+- 手机连上后反复断开、“信任”弹窗一闪而过时，运行 `sudo killall -STOP -c usbd` 后重新插线。用完运行 `sudo killall -CONT -c usbd` 恢复，重启 Mac 也会恢复。
 
 ## 常用命令
 
@@ -67,6 +83,7 @@ npm run tauri ios dev "iPhone 16e"
 | `npm test` | 运行前端测试 |
 | `cargo test --lib` | 运行后端测试，在 `src-tauri/` 目录里执行 |
 | `npm run build` | 类型检查并打包前端 |
+| `npm run iphone` | 打包正式版并安装到 iPhone |
 
 ## 目录结构
 

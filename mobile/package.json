@@ -9,7 +9,8 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "test": "node --test --experimental-strip-types tests/*.test.mjs",
-    "compare:pc": "node scripts/compare-pc.mjs"
+    "compare:pc": "node scripts/compare-pc.mjs",
+    "iphone": "bash scripts/install-iphone.sh"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.3",
