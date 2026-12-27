@@ -81,6 +81,10 @@ const previewPlugins = [
 ];
 
 // Extensions for a markdown view mode, swapped in/out via the compartment:
+// 手机上其他文件也分阅读和编辑：阅读时点一下不会弹出键盘。电脑版一直能编辑。
+const plainModeExtensions = (mode: MdViewMode) =>
+  mode === "readonly" ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [];
+
 // "live" renders + editable, "source" drops rendering, "readonly" renders but
 // locks editing.
 //
@@ -96,6 +100,8 @@ function modeExtensions(mode: MdViewMode, showLineNumbers: boolean) {
       ...previewPlugins,
       EditorState.readOnly.of(true),
       EditorView.editable.of(false),
+      // 原型里阅读时就能拖参数、运行代码。电脑版只在演示时这样。
+      presentationInteraction.of(true),
     ];
   return previewPlugins;
 }
@@ -256,6 +262,7 @@ export function CodeMirrorEditor({ active = true }: { active?: boolean }) {
       ...common,
       ...(editorLineNumbers ? [lineNumbers()] : []),
       langCompartment.of([]),
+      previewCompartment.current.of(plainModeExtensions(useAppStore.getState().mdViewMode)),
     ];
 
     const extensions = isMd
@@ -403,7 +410,11 @@ export function CodeMirrorEditor({ active = true }: { active?: boolean }) {
     const view = viewRef.current;
     if (!view) return;
     const path = useAppStore.getState().activeFilePath;
-    if (!path || (!isMarkdownFile(path) && !isDraftPath(path))) return;
+    if (!path) return;
+    if (!isMarkdownFile(path) && !isDraftPath(path)) {
+      view.dispatch({ effects: previewCompartment.current.reconfigure(plainModeExtensions(mdViewMode)) });
+      return;
+    }
     const applyMode = () => {
       if (viewRef.current !== view) return;
       const hadFolding = !!view.state.field(foldState, false);

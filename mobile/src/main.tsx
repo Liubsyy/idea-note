@@ -1,15 +1,15 @@
 import "./lib/share/renderRuntime";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { listenForStatusBar } from "./lib/toTop";
 import { listenForLeaving, useAppStore } from "./store/useAppStore";
+import { listenForAccounts } from "./store/useAccountStore";
+import { startSettings } from "./store/useSettingsStore";
+import { listenForChanges } from "./store/useSyncStore";
 import "./styles/globals.css";
 import "./styles/mobile.css";
 
-// 深浅色跟随系统。
-const dark = matchMedia("(prefers-color-scheme: dark)");
-const applyScheme = () => document.documentElement.classList.toggle("dark", dark.matches);
-dark.addEventListener("change", applyScheme);
-applyScheme();
+startSettings();
 
 // 键盘弹出时，可见区域变小，整个界面跟着缩到键盘上方，格式栏就贴着键盘。
 const viewport = window.visualViewport;
@@ -26,6 +26,9 @@ viewport?.addEventListener("scroll", fit);
 fit();
 
 listenForLeaving();
+listenForChanges();
+void listenForStatusBar();
+void listenForAccounts();
 void useAppStore.getState().init().catch((e) => {
   useAppStore.setState({ ready: true });
   useAppStore.getState().showToast(`启动失败：${String(e)}`, "error");

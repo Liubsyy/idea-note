@@ -64,7 +64,8 @@ export const outputText = (record: RunRecord): string =>
  */
 export function insertOutput(record: RunRecord): boolean {
   const view = getActiveView();
-  if (!view || view.state.readOnly) return false;
+  // 手机上看笔记时就是只读模式，在那里也要能插入。
+  if (!view) return false;
   const span = locate(view, record.code);
   if (!span) return false;
 

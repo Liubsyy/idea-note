@@ -1,244 +1,109 @@
-import { tr } from "../i18n/core.ts";
-import { useLanguage } from "../i18n/react";
 import { useEffect, useRef, useState } from "react";
+import { Folder, FileText } from "lucide-react";
 import { useAppStore, type PromptRequest } from "../store/useAppStore";
 
 type PromptField = NonNullable<PromptRequest["fields"]>[number];
 
-/**
- * App-level text-input dialog used for naming files/folders and renaming.
- * Replaces window.prompt, which Tauri's WKWebView does not implement.
- */
+const reason = (e: unknown) => (typeof e === "string" ? e : (e as Error)?.message || "操作失败");
+
+/** 填名字、链接、图片地址的面板，从底部弹出。请求的格式和电脑版相同，编辑器那边不用改。 */
 export function PromptModal() {
-  useLanguage();
   const prompt = useAppStore((s) => s.prompt);
-  const closePrompt = useAppStore((s) => s.closePrompt);
+  const [seen, setSeen] = useState({ prompt, id: 0 });
+  // 每次打开都从头开始，不带上一次填的内容。
+  if (seen.prompt !== prompt) setSeen({ prompt, id: seen.id + 1 });
+  return prompt && <Prompt key={seen.id} request={prompt} />;
+}
 
-  const [value, setValue] = useState("");
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
+function Prompt({ request }: { request: PromptRequest }) {
+  const close = useAppStore((s) => s.closePrompt);
+  const { title, subtitle, icon, placeholder, confirmLabel, fields } = request;
+  const [value, setValue] = useState(request.defaultValue);
+  const [values, setValues] = useState(() => Object.fromEntries((fields ?? []).map((f) => [f.name, f.defaultValue])));
+  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [actionBusy, setActionBusy] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
 
+  // 点按钮的同时就聚焦，iOS 才会弹出键盘。
   useEffect(() => {
-    if (!prompt) return;
-    setValue(prompt.defaultValue);
-    setValues(
-      Object.fromEntries(
-        (prompt.fields ?? []).map((field) => [
-          field.name,
-          field.defaultValue,
-        ]),
-      ),
-    );
-    setError(null);
-    setBusy(false);
-    setActionBusy(null);
-    // Focus and select after the input has mounted.
-    const id = requestAnimationFrame(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    });
-    return () => cancelAnimationFrame(id);
-  }, [prompt]);
+    const input = form.current?.querySelector("input");
+    input?.focus();
+    input?.select();
+  }, []);
 
-  if (!prompt) return null;
-
-  // Fields render one per row, except that consecutive fields sharing a `group`
-  // (the image dialog's 宽 × 高) share a row, its label and its hint line.
+  // 同一个 group 的几项（图片的宽 × 高）排在一行，共用标签和说明。
   const rows: PromptField[][] = [];
-  for (const field of prompt.fields ?? []) {
+  for (const field of fields ?? []) {
     const last = rows[rows.length - 1];
     if (field.group && last?.[0].group === field.group) last.push(field);
     else rows.push([field]);
   }
-  let fieldIndex = 0;
 
-  const submit = async () => {
+  const attempt = async (run: () => void | Promise<void>) => {
     if (busy) return;
     setBusy(true);
-    setError(null);
+    setError("");
     try {
-      await prompt.onSubmit(value, values);
-      closePrompt();
+      await run();
     } catch (e) {
-      setError(typeof e === "string" ? e : (e as Error)?.message ?? tr("操作失败"));
-      setBusy(false);
+      setError(reason(e));
     }
+    setBusy(false);
   };
-
-  const runFieldAction = async (field: PromptField) => {
-    if (!field.onAction || actionBusy) return;
-    setActionBusy(field.name);
-    setError(null);
-    try {
-      const nextValue = await field.onAction();
-      if (nextValue) {
-        setValues((prev) => ({
-          ...prev,
-          [field.name]: nextValue,
-        }));
-      }
-    } catch (e) {
-      setError(typeof e === "string" ? e : (e as Error)?.message ?? tr("操作失败"));
-    } finally {
-      setActionBusy(null);
-    }
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fields && !value.trim()) return;
+    void attempt(async () => { await request.onSubmit(value, values); close(); });
   };
+  const change = (name: string, next: string) => { setValues((v) => ({ ...v, [name]: next })); setError(""); };
+  const pick = (field: PromptField) => void attempt(async () => {
+    const next = await field.onAction?.();
+    if (next) change(field.name, next);
+  });
 
   return (
-    <div
-      className="fixed inset-0 z-[60] flex items-start justify-center"
-      style={{ background: "rgba(0,0,0,0.35)" }}
-      onMouseDown={closePrompt}
-    >
-      <div
-        className="mt-32 rounded-xl p-4"
-        style={{
-          width: prompt.fields?.length
-            ? "min(420px, calc(100vw - 32px))"
-            : "20rem",
-          background: "var(--bg-elev)",
-          border: "1px solid var(--border)",
-          boxShadow: "0 12px 40px var(--shadow)",
-        }}
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        <div
-          className="mb-3 text-sm font-semibold"
-          style={{ color: "var(--text)" }}
-        >
-          {prompt.title}
-        </div>
-        {rows.length ? (
-          <div className="space-y-3">
-            {rows.map((row) => {
-              const hint = row.find((f) => f.hint)?.hint;
-              return (
-                <div key={row[0].name}>
-                  <div
-                    className="mb-1 text-xs"
-                    style={{ color: "var(--text-soft)" }}
-                  >
-                    {row[0].label}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {row.map((field) => (
-                      <div
-                        key={field.name}
-                        className="flex min-w-0 flex-1 items-center gap-2"
-                      >
-                        {field.prefix && (
-                          <span
-                            className="shrink-0 text-sm"
-                            style={{ color: "var(--text-muted)" }}
-                          >
-                            {field.prefix}
-                          </span>
-                        )}
-                        <input
-                          ref={fieldIndex++ === 0 ? inputRef : undefined}
-                          value={values[field.name] ?? ""}
-                          placeholder={field.placeholder}
-                          onChange={(e) =>
-                            setValues((prev) => ({
-                              ...prev,
-                              [field.name]: e.target.value,
-                            }))
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              submit();
-                            } else if (e.key === "Escape") {
-                              e.preventDefault();
-                              closePrompt();
-                            }
-                          }}
-                          className="min-w-0 flex-1 rounded-md px-2.5 py-1.5 text-sm outline-none"
-                          style={{
-                            background: "var(--bg)",
-                            border: `1px solid ${
-                              error ? "#e5484d" : "var(--border)"
-                            }`,
-                            color: "var(--text)",
-                          }}
-                        />
-                        {field.actionLabel && field.onAction && (
-                          <button
-                            type="button"
-                            disabled={actionBusy === field.name}
-                            onClick={() => runFieldAction(field)}
-                            className="shrink-0 rounded-md px-2.5 py-1.5 text-sm transition-colors"
-                            style={{
-                              background: "var(--bg)",
-                              border: "1px solid var(--border)",
-                              color: "var(--text-soft)",
-                              opacity: actionBusy === field.name ? 0.65 : 1,
-                            }}
-                          >
-                            {field.actionLabel}
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                  {hint && (
-                    <div
-                      className="mt-1 text-xs"
-                      style={{ color: "var(--text-muted)" }}
-                    >
-                      {hint}
-                    </div>
-                  )}
+    <>
+      <div className="scrim prompt-scrim" onClick={close} />
+      <div className="sheet prompt-sheet" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="grip" />
+        <form ref={form} className="sheet-form" onSubmit={submit}>
+          <div className="prompt-head">
+            {icon && <span className={`prompt-icon ${icon}`}>{icon === "folder" ? <Folder size={24} strokeWidth={1.9} /> : <FileText size={24} strokeWidth={1.8} />}</span>}
+            <div className="row-main">
+              <h2>{title}</h2>
+              {subtitle && <p className="one">{subtitle}</p>}
+            </div>
+          </div>
+          {!fields && (
+            <input className={`field ${error ? "wrong" : ""}`} aria-label={title} placeholder={placeholder} enterKeyHint="done"
+              value={value} onChange={(e) => { setValue(e.target.value); setError(""); }} />
+          )}
+          {rows.map((row) => {
+            const hint = row.find((f) => f.hint)?.hint;
+            return (
+              <div key={row[0].name} className="field-label">
+                {row[0].label}
+                <div className="prompt-row">
+                  {row.map((f) => (
+                    <span key={f.name} className="prompt-cell">
+                      {f.prefix && <span className="c-muted">{f.prefix}</span>}
+                      <input className="field" aria-label={f.label} placeholder={f.placeholder} autoCapitalize="off" value={values[f.name] ?? ""} onChange={(e) => change(f.name, e.target.value)} />
+                      {f.actionLabel && f.onAction && <button type="button" className="prompt-pick" disabled={busy} onClick={() => pick(f)}>{f.actionLabel}</button>}
+                    </span>
+                  ))}
                 </div>
-              );
-            })}
+                {hint && <span className="form-hint">{hint}</span>}
+              </div>
+            );
+          })}
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <div className="prompt-foot">
+            <button type="button" className="prompt-cancel" onClick={close}>取消</button>
+            {/* 不抢走输入框的焦点：名字不行时键盘还在，接着改。 */}
+            <button className="primary" disabled={busy || (!fields && !value.trim())} onMouseDown={(e) => e.preventDefault()}>{confirmLabel ?? "确定"}</button>
           </div>
-        ) : (
-          <input
-            ref={inputRef}
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                submit();
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                closePrompt();
-              }
-            }}
-            className="w-full rounded-md px-2.5 py-1.5 text-sm outline-none"
-            style={{
-              background: "var(--bg)",
-              border: `1px solid ${error ? "#e5484d" : "var(--border)"}`,
-              color: "var(--text)",
-            }}
-          />
-        )}
-        {error && (
-          <div className="mt-1.5 text-xs" style={{ color: "#e5484d" }}>
-            {error}
-          </div>
-        )}
-        <div className="mt-4 flex justify-end gap-2">
-          <button
-            onClick={closePrompt}
-            className="rounded-md px-3 py-1.5 text-sm transition-colors"
-            style={{ color: "var(--text-muted)" }}
-          >
-            {tr("取消")}</button>
-          <button
-            onClick={submit}
-            disabled={busy}
-            className="rounded-md px-3 py-1.5 text-sm font-medium text-white transition-opacity"
-            style={{ background: "var(--accent)", opacity: busy ? 0.6 : 1 }}
-          >
-            {tr("确定")}</button>
-        </div>
+        </form>
       </div>
-    </div>
+    </>
   );
 }

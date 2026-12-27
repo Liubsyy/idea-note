@@ -1,0 +1,6 @@
+{
+  "name": "idea-note-auth",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-10-21"
+  // 应用的 CLIENT_ID 和 CLIENT_SECRET 用 wrangler secret put 填写，不写在这里。
+}

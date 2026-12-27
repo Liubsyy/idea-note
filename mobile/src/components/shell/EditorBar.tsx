@@ -4,9 +4,10 @@
 import { useEffect, useState } from "react";
 import {
   AlignCenter, AlignLeft, AlignRight, ArrowLeft, ArrowRight, Ban, BetweenHorizontalEnd, BetweenHorizontalStart,
-  BetweenVerticalEnd, BetweenVerticalStart, Bold, Code, Ellipsis, ExternalLink, Heading, Highlighter, Image, Italic, Link, List,
-  ListChecks, ListOrdered, Pipette, Plus, Quote, Redo2, StickyNote, Strikethrough, TableColumnsSplit, TableRowsSplit, Undo2,
+  BetweenVerticalEnd, BetweenVerticalStart, Bold, Code, Ellipsis, ExternalLink, Heading, Highlighter, Image, IndentDecrease, IndentIncrease, Italic, Link, List,
+  ListChecks, ListOrdered, Pipette, Plus, Quote, Redo2, Search, StickyNote, Strikethrough, TableColumnsSplit, TableRowsSplit, Undo2,
 } from "lucide-react";
+import { openSearchPanel } from "@codemirror/search";
 import { EditorView } from "@codemirror/view";
 import { getActiveView } from "../../lib/codemirror/activeView";
 import { runEditorCommand } from "../../lib/codemirror/keybindings";
@@ -125,6 +126,23 @@ function Swatches({ colors, current, onPick }: { colors: string[]; current: stri
       {colors.map((c) => (
         <button key={c} aria-label={c} className={current?.toLowerCase() === c ? "on" : ""} style={{ background: c }} onClick={() => onPick(c)} />
       ))}
+    </div>
+  );
+}
+
+/** 不是 Markdown 的文件没有格式可设，只留通用的几个。 */
+export function PlainBar() {
+  const find = () => { const v = getActiveView(); if (v) openSearchPanel(v); };
+  return (
+    <div className="editor-bar" onMouseDown={(e) => e.preventDefault()}>
+      <div className="bar-row">
+        <Btn label="撤销" onClick={() => runCommand("undo")}><Undo2 size={20} /></Btn>
+        <Btn label="重做" onClick={() => runCommand("redo")}><Redo2 size={20} /></Btn>
+        <Btn label="减少缩进" onClick={() => runCommand("indentLess")}><IndentDecrease size={20} /></Btn>
+        <Btn label="增加缩进" onClick={() => runCommand("indentMore")}><IndentIncrease size={20} /></Btn>
+        <Btn label="查找" onClick={find}><Search size={20} /></Btn>
+        <Btn label="更多编辑操作" onClick={() => useAppStore.getState().openSheet("selection")}><Ellipsis size={20} /></Btn>
+      </div>
     </div>
   );
 }

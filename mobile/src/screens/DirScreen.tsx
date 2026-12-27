@@ -1,11 +1,22 @@
-import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Ellipsis, File, FileText, Folder, FolderPlus, Image, Lock, Plus, Search, Smartphone } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Check, ChevronDown, ChevronRight, Ellipsis, File, FileText, Folder, GitBranch, Image, Lock, Plus, RefreshCw, Search, Settings, Smartphone } from "lucide-react";
+import { BookBadge } from "../components/shell/BookBadge";
 import { TopBar } from "../components/shell/TopBar";
-import { basename, browse, dirname, isImageFile, isMarkdownFile, type Entry } from "../lib/fs";
-import { placeName, useAppStore } from "../store/useAppStore";
+import { basename, bookOverview, browse, dirname, isImageFile, isMarkdownFile, type Entry, type Overview } from "../lib/fs";
+import { reorder } from "../lib/opened";
+import { plainText } from "../lib/plainText";
+import { inside, title, useAppStore } from "../store/useAppStore";
+import { syncLine, useBookSync } from "../store/useSyncStore";
 
 // 返回上一级时回到原来的滚动位置。
 const scrolls = new Map<string, number>();
+// 再回到首页时先显示上次的“最近笔记”，列表不会跳。
+const recents = new Map<string, Overview["recent"]>();
+/** 笔记不超过这么多时，列表里一眼就能看全，不另外列“最近笔记”。 */
+const FEW = 3;
+/** 要读完整个笔记本才知道最近笔记有哪些，太慢就先显示列表。 */
+const RECENT_WAIT = 250;
 
 export function when(ms: number): string {
   const d = new Date(ms);
@@ -29,7 +40,7 @@ function EntryIcon({ entry }: { entry: Entry }) {
   return <File size={25} strokeWidth={1.7} className="c-muted" />;
 }
 
-/** 待办数和加密标记，列表和“最近改过”共用。 */
+/** 待办数和加密标记，列表和“最近笔记”共用。 */
 export function NoteMarks({ todos, locked }: { todos: number; locked: boolean }) {
   return (
     <>
@@ -39,56 +50,153 @@ export function NoteMarks({ todos, locked }: { todos: number; locked: boolean })
   );
 }
 
+/** 首页顶部横着的一排，点一下接着写。 */
+function RecentNotes({ notes }: { notes: Overview["recent"] }) {
+  const { openEntry } = useAppStore.getState();
+  return (
+    <>
+      <h2 className="group">最近笔记</h2>
+      <div className="recents">
+        {notes.map((r) => (
+          <button key={r.path} className="recent" onClick={() => void openEntry({ path: r.path, is_dir: false })}>
+            <span className="one recent-title">{title(r.path)}</span>
+            <span className="one recent-line">{plainText(r.line) || (r.locked ? "加密内容" : "空白笔记")}</span>
+            <span className="recent-foot">{when(r.at)}{r.todos > 0 && <span>{r.todos} 件待办</span>}{r.locked && <Lock size={12} aria-label="有加密内容" />}</span>
+          </button>
+        ))}
+      </div>
+      <h2 className="group group-all">全部</h2>
+    </>
+  );
+}
+
+/** 路径最多占两行，每行的高度见样式里的 .crumb。 */
+const TWO_LINES = 2 * 36;
+
+/** 标题上方的路径，点哪一层就回到哪一层。两行放不下时省略中间几层，点“…”列出全部。 */
+function Crumbs({ path, root }: { path: string; root: string }) {
+  const open = useAppStore((s) => s.sheet === "levels");
+  const { openSheet, closeSheet, backTo } = useAppStore.getState();
+  const nav = useRef<HTMLElement>(null);
+  const [top, setTop] = useState(0);
+  /** 省略了几层。总是留着笔记本和上一级。 */
+  const [hidden, setHidden] = useState(0);
+  const dirs: string[] = [];
+  for (let dir = path; inside(dir, root); dir = dirname(dir)) dirs.unshift(dir);
+  const above = dirs.slice(0, -1);
+  useLayoutEffect(() => {
+    if (hidden < above.length - 2 && (nav.current?.clientHeight ?? 0) > TWO_LINES) setHidden(hidden + 1);
+  }, [hidden, above.length]);
+  useEffect(() => {
+    // 转屏后宽度变了，重新排。
+    const again = () => setHidden(0);
+    window.addEventListener("resize", again);
+    return () => window.removeEventListener("resize", again);
+  }, []);
+  const show = () => {
+    const app = document.querySelector(".app")?.getBoundingClientRect().top ?? 0;
+    setTop((nav.current?.getBoundingClientRect().bottom ?? 0) - app);
+    openSheet("levels");
+  };
+  return (
+    <>
+      <nav ref={nav} className="crumbs" aria-label="所在位置">
+        {above.map((dir, i) => {
+          if (i > 1 && i <= hidden) return null;
+          const more = i === 1 && hidden > 0;
+          return (
+            <span key={dir} className="crumb">
+              {more
+                ? <button aria-label={`还有 ${hidden} 层文件夹`} aria-haspopup="menu" aria-expanded={open} onClick={show}>…</button>
+                : <button onClick={() => backTo(dir)}>{i === 0 && <BookBadge name={basename(dir)} />}<span className="one">{basename(dir)}</span></button>}
+              {i < above.length - 1 && <ChevronRight size={16} strokeWidth={2} className="c-muted" />}
+            </span>
+          );
+        })}
+      </nav>
+      {open && createPortal(
+        <>
+          <div className="scrim clear" onClick={closeSheet} />
+          <div className="levels" role="menu" aria-label="跳到上级文件夹" style={{ top }}>
+            {dirs.map((dir, i) => {
+              const here = dir === path;
+              return (
+                <button key={dir} role="menuitem" aria-current={here || undefined} style={{ paddingLeft: 16 + Math.min(i, 5) * 14 }} onClick={() => (here ? closeSheet() : backTo(dir))}>
+                  {i === 0 ? <BookBadge name={basename(dir)} /> : <Folder size={21} strokeWidth={1.9} className="c-folder" />}
+                  <span className="one">{basename(dir)}</span>
+                  {here && <Check size={18} className="c-accent" />}
+                </button>
+              );
+            })}
+          </div>
+        </>,
+        document.querySelector(".app") ?? document.body,
+      )}
+    </>
+  );
+}
+
 export function DirScreen({ path, home }: { path: string; home: boolean }) {
-  const { openSheet, openEntry, push, openPrompt, addFolder, showToast } = useAppStore.getState();
+  const { openSheet, openEntry, push, showToast } = useAppStore.getState();
   const treeRev = useAppStore((s) => s.treeRev);
   const workspacePath = useAppStore((s) => s.workspacePath) ?? "";
+  const sync = useBookSync(workspacePath);
+  const line = syncLine(sync, when);
+  // 文件系统和 Git 对同一个名字可能用不同的 Unicode 写法。
+  const conflicts = (sync.status?.changes ?? []).filter((c) => c.conflict).map((c) => `${workspacePath}/${c.path}`.normalize());
+  const conflicted = (e: Entry) => conflicts.some((c) => (e.is_dir ? c.startsWith(`${e.path.normalize()}/`) : c === e.path.normalize()));
   const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [recent, setRecent] = useState(() => (home ? reorder(recents.get(path) ?? [], path) : []));
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let live = true;
-    browse(path).then(
+    const overview = !home ? null : bookOverview(path).then((o) => {
+      recents.set(path, o.recent);
+      if (live) setRecent(o.recent);
+    }, () => {});
+    const settled = overview && !recents.has(path) ? Promise.race([overview, new Promise((r) => window.setTimeout(r, RECENT_WAIT))]) : null;
+    browse(path).then(async (list) => { await settled; return list; }).then(
       (list) => live && setEntries(inOrder(list)),
       (e) => { if (live) { setEntries([]); showToast(String(e), "error"); } },
     );
     return () => { live = false; };
-  }, [path, treeRev, showToast]);
+  }, [path, home, treeRev, showToast]);
 
   const loaded = entries !== null;
   useEffect(() => {
     if (loaded && listRef.current) listRef.current.scrollTop = scrolls.get(path) ?? 0;
   }, [loaded, path]);
 
-  const newFolder = () =>
-    openPrompt({ title: "新建文件夹", defaultValue: "", onSubmit: (name) => {
-      if (!name.trim()) throw new Error("请填写名字");
-      return addFolder(path, name);
-    } });
-
-  const parent = dirname(path);
-  const above = [basename(workspacePath), ...(parent === workspacePath ? [] : placeName(parent).split("/"))].join(" / ");
   return (
     <div className="screen">
       <div className="scroll" ref={listRef} onScroll={(e) => scrolls.set(path, e.currentTarget.scrollTop)}>
         {home ? (
           <>
             <div className="home-head">
-              <h1>
-                <button aria-haspopup="dialog" aria-label={`切换笔记本，当前是 ${basename(path)}`} onClick={() => openSheet("books")}>
-                  <span className="one">{basename(path)}</span><ChevronDown size={24} strokeWidth={2.2} className="c-soft" />
+              <button className="home-badge" tabIndex={-1} aria-hidden="true" onClick={() => openSheet("books")}><BookBadge name={basename(path)} /></button>
+              <div className="home-names">
+                <h1>
+                  <button aria-haspopup="dialog" aria-label={`切换笔记本，当前是 ${basename(path)}`} onClick={() => openSheet("books")}>
+                    <span className="one">{basename(path)}</span><ChevronDown size={20} strokeWidth={2.2} className="c-soft" />
+                  </button>
+                </h1>
+                <button className={`home-status tone-${line.tone}`} onClick={() => push({ kind: "sync" })}>
+                  {sync.status?.remote ? <RefreshCw size={13} className={sync.phase ? "spin" : ""} /> : <Smartphone size={13} />}
+                  <span className="one">{line.text}</span>
                 </button>
-              </h1>
-              <button className="tap c-soft" aria-label="新建文件夹" onClick={newFolder}><FolderPlus size={23} strokeWidth={1.9} /></button>
+              </div>
+              <button className="tap c-soft" aria-label="设置" onClick={() => push({ kind: "settings" })}><Settings size={22} strokeWidth={1.9} /></button>
             </div>
-            <p className="home-status"><Smartphone size={15} />只存在这台手机上</p>
+            {entries && recent.length > FEW && <RecentNotes notes={recent} />}
           </>
         ) : (
           <>
-            <TopBar label={above}>
-              <button className="tap c-soft" aria-label="新建文件夹" onClick={newFolder}><FolderPlus size={22} strokeWidth={1.9} /></button>
+            <TopBar>
+              <button className="tap c-soft" aria-label="设置" onClick={() => push({ kind: "settings" })}><Settings size={22} strokeWidth={1.9} /></button>
               <button className="tap c-soft" aria-label="文件夹操作" onClick={() => openSheet("more", { path, isDir: true })}><Ellipsis size={22} /></button>
             </TopBar>
+            <Crumbs path={path} root={workspacePath} />
             <h1 className="page-title">{basename(path)}</h1>
           </>
         )}
@@ -100,6 +208,7 @@ export function DirScreen({ path, home }: { path: string; home: boolean }) {
               <span className="one row-name">{e.name}</span>
               {(e.todos > 0 || e.locked) && <span className="row-sub"><NoteMarks {...e} /></span>}
             </span>
+            {conflicted(e) && <span className="row-conflict"><GitBranch size={14} />有冲突</span>}
             <span className="row-right">{e.is_dir ? `${e.items} 项` : when(e.mtime)}</span>
             {e.is_dir && <ChevronRight size={18} strokeWidth={1.9} className="c-muted row-go" />}
           </button>
@@ -107,7 +216,7 @@ export function DirScreen({ path, home }: { path: string; home: boolean }) {
       </div>
       <div className="dock">
         <button className="dock-search" onClick={() => push({ kind: "search" })}><Search size={20} strokeWidth={1.9} />搜索笔记</button>
-        <button className="fab" aria-label="记一条" onClick={() => openSheet("capture", { path, isDir: true })}><Plus size={25} strokeWidth={1.9} /></button>
+        <button className="fab" aria-label="新建" onClick={() => openSheet("capture", { path, isDir: true })}><Plus size={25} strokeWidth={1.9} /></button>
       </div>
     </div>
   );

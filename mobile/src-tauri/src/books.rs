@@ -1,8 +1,9 @@
 // 笔记本：每个笔记本是应用数据目录 notebooks/ 下的一个文件夹。
-// 以后从 Git 克隆的仓库也放在这里。
+// 从 Git 克隆的仓库也放在这里。
 //
 // 只向界面返回当前的绝对路径，从不把它存下来：iOS 更新应用后，应用目录会变。
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -11,8 +12,20 @@ use tauri::{AppHandle, Manager};
 
 #[derive(Serialize)]
 pub struct Book {
-    name: String,
+    pub name: String,
     path: String,
+    /// 关联的远程仓库地址，只存在手机上的笔记本没有。
+    pub remote: Option<String>,
+}
+
+impl Book {
+    pub fn at(dir: &Path) -> Self {
+        Book {
+            name: dir.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            path: dir.to_string_lossy().into_owned(),
+            remote: crate::git::origin_of(dir),
+        }
+    }
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -30,11 +43,12 @@ pub struct Entry {
     locked: bool,
 }
 
-/// 最近改过的一篇笔记。
+/// 最近打开或改过的一篇笔记。
 #[derive(Serialize, Debug)]
 pub struct Recent {
     path: String,
-    mtime: u64,
+    /// 最后一次打开或修改的时间，取较晚的。
+    at: u64,
     /// 正文第一句，原样的 Markdown。
     line: String,
     todos: usize,
@@ -61,7 +75,7 @@ pub struct Folder {
     depth: usize,
 }
 
-fn root(app: &AppHandle) -> Result<PathBuf, String> {
+pub fn root(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .app_data_dir()
@@ -82,7 +96,7 @@ fn is_markdown(name: &str) -> bool {
 }
 
 /// 文件夹名、文件名不能带路径分隔符，也不能是隐藏文件。
-fn clean_name(name: &str) -> Result<String, String> {
+pub fn clean_name(name: &str) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() {
         return Err("请填写名字".into());
@@ -96,17 +110,23 @@ fn clean_name(name: &str) -> Result<String, String> {
 #[tauri::command]
 pub async fn books_list(app: AppHandle) -> Result<Vec<Book>, String> {
     let root = root(&app)?;
+    // 上次删到一半就被系统结束的，启动后接着删完。
+    static CLEAN: std::sync::Once = std::sync::Once::new();
+    CLEAN.call_once(|| {
+        let root = root.clone();
+        std::thread::spawn(move || sweep(&root));
+    });
     #[cfg(debug_assertions)]
     seed_samples(&root);
-    let mut books: Vec<Book> = fs::read_dir(&root)
+    all(&root)
+}
+
+pub fn all(root: &Path) -> Result<Vec<Book>, String> {
+    let mut books: Vec<Book> = fs::read_dir(root)
         .map_err(|e| e.to_string())?
         .flatten()
-        .filter(|e| e.path().is_dir())
-        .map(|e| Book {
-            name: e.file_name().to_string_lossy().into_owned(),
-            path: e.path().to_string_lossy().into_owned(),
-        })
-        .filter(|b| !hidden(&b.name))
+        .filter(|e| e.path().is_dir() && !hidden(&e.file_name().to_string_lossy()))
+        .map(|e| Book::at(&e.path()))
         .collect();
     books.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     Ok(books)
@@ -120,10 +140,50 @@ pub async fn book_create(app: AppHandle, name: String) -> Result<Book, String> {
         return Err("已经有同名的笔记本".into());
     }
     fs::create_dir(&dir).map_err(|e| format!("新建笔记本失败：{e}"))?;
-    Ok(Book {
-        name,
-        path: dir.to_string_lossy().into_owned(),
-    })
+    Ok(Book::at(&dir))
+}
+
+const REMOVING: &str = ".removing-";
+
+/// 只删手机上的这一份，远程仓库不受影响。
+#[tauri::command]
+pub async fn book_remove(app: AppHandle, name: String) -> Result<(), String> {
+    crate::git::blocking(move || remove(&root(&app)?, &name)).await
+}
+
+/// 先改成隐藏的名字再删：改名一步完成，中途被结束也不会留下半个笔记本，正在进行的同步也写不回来。
+fn remove(root: &Path, name: &str) -> Result<(), String> {
+    // 只认列表里有的，传什么名字都碰不到别的目录。
+    let book = all(root)?.into_iter().find(|b| b.name == name).ok_or("找不到这个笔记本")?;
+    let dir = PathBuf::from(&book.path);
+    let token = crate::git::token_of(&dir);
+    let gone = tempfile::Builder::new()
+        .prefix(REMOVING)
+        .tempdir_in(root)
+        .map_err(|e| format!("删除失败：{e}"))?
+        .keep();
+    crate::git::locked(&dir, || fs::rename(&dir, gone.join("book"))).map_err(|e| {
+        let _ = fs::remove_dir(&gone);
+        format!("删除失败：{e}")
+    })?;
+    // 没删干净的话，下次启动时再删。
+    let _ = fs::remove_dir_all(&gone);
+    // 手填的令牌按用户名和网站保存，别的笔记本可能还在用。
+    if let Some(token) = token {
+        let used = all(root)?.iter().any(|b| crate::git::token_of(Path::new(&b.path)).as_ref() == Some(&token));
+        if !used {
+            let _ = crate::tokens::delete(&token);
+        }
+    }
+    Ok(())
+}
+
+fn sweep(root: &Path) {
+    for old in fs::read_dir(root).into_iter().flatten().flatten() {
+        if old.file_name().to_string_lossy().starts_with(REMOVING) {
+            let _ = fs::remove_dir_all(old.path());
+        }
+    }
 }
 
 /// 一个目录里的内容。界面按拼音排序，这里不排。
@@ -177,21 +237,26 @@ const RECENT_NOTES: usize = 5;
 /// 更大的文件不读内容，和搜索一致。
 const MAX_READ_BYTES: u64 = 2 * 1024 * 1024;
 
-/// 最近改过的笔记，以及笔记里用到的标签。
+/// 最近打开或改过的笔记，以及笔记里用到的标签。
+/// opened 是界面记下的打开时间：相对笔记本的路径 → 毫秒。
 #[tauri::command]
-pub async fn book_overview(path: String) -> Result<Overview, String> {
-    tauri::async_runtime::spawn_blocking(move || overview(Path::new(&path)))
+pub async fn book_overview(path: String, opened: HashMap<String, u64>) -> Result<Overview, String> {
+    tauri::async_runtime::spawn_blocking(move || overview(Path::new(&path), &opened))
         .await
         .map_err(|e| e.to_string())
 }
 
-fn overview(dir: &Path) -> Overview {
+fn overview(dir: &Path, opened: &HashMap<String, u64>) -> Overview {
     let mut notes = Vec::new();
     collect_notes(dir, 0, &mut notes);
+    for (path, at, _) in &mut notes {
+        let within = path.strip_prefix(dir).unwrap_or(path).to_string_lossy();
+        *at = (*at).max(opened.get(within.as_ref()).copied().unwrap_or(0));
+    }
     notes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let mut recent = Vec::new();
-    let mut tags = std::collections::HashMap::<String, usize>::new();
-    for (path, mtime, size) in notes {
+    let mut tags = HashMap::<String, usize>::new();
+    for (path, at, size) in notes {
         let text = (size <= MAX_READ_BYTES)
             .then(|| fs::read(&path).ok().and_then(crate::encoding::decode_text))
             .flatten()
@@ -203,7 +268,7 @@ fn overview(dir: &Path) -> Overview {
             let (todos, locked) = inspect(&text);
             recent.push(Recent {
                 path: path.to_string_lossy().into_owned(),
-                mtime,
+                at,
                 line: first_line(&text),
                 todos,
                 locked,
@@ -426,12 +491,30 @@ mod tests {
             fs::File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
         }
         fs::write(dir.path().join("新.md"), "# 新\n\n`#工作` `#待处理`\n\n- [ ] 一件事\n\n正文。\n").unwrap();
-        let o = overview(dir.path());
+        let o = overview(dir.path(), &HashMap::new());
         assert_eq!(o.recent.len(), RECENT_NOTES);
         assert!(o.recent[0].path.ends_with("新.md") && o.recent[1].path.ends_with("5.md"));
         assert_eq!((o.recent[0].line.as_str(), o.recent[0].todos), ("正文。", 1));
         let tag = |name: &str, count| Tag { name: name.into(), count };
         assert_eq!(o.tags, [tag("#工作", 7), tag("#待处理", 1)]);
+    }
+
+    #[test]
+    fn opening_a_note_makes_it_recent_too() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("工作")).unwrap();
+        for (name, secs) in [("工作/旧.md", 1000), ("中.md", 2000), ("新.md", 3000)] {
+            let path = dir.path().join(name);
+            fs::write(&path, "正文\n").unwrap();
+            let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+            fs::File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
+        }
+        // 打开得早、之后又改过的，按修改时间；已经不在的笔记不出现。
+        let opened = [("工作/旧.md", 4_000_000), ("中.md", 1_500_000), ("没了.md", 9_000_000)];
+        let opened = opened.map(|(name, at)| (name.to_string(), at)).into();
+        let recent = overview(dir.path(), &opened).recent;
+        let order: Vec<_> = recent.iter().map(|r| (r.path.rsplit('/').next().unwrap(), r.at)).collect();
+        assert_eq!(order, [("旧.md", 4_000_000), ("新.md", 3_000_000), ("中.md", 2_000_000)]);
     }
 
     #[test]
@@ -452,6 +535,51 @@ mod tests {
         let text = "````md\n```secret\n- [ ] 示例\n```\n````\n- [ ] 真的\n";
         assert_eq!(inspect(text), (1, false));
         assert_eq!(inspect("```secret id=a\nxx\n```\n"), (0, true));
+    }
+
+    #[test]
+    fn removing_a_book_leaves_everything_else_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("notebooks");
+        for note in ["甲/工作/一.md", "乙/二.md", "../外面/三.md"] {
+            let path = root.join(note);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "内容").unwrap();
+        }
+        let link = |name: &str, user: &str| {
+            let repo = git2::Repository::init(root.join(name)).unwrap();
+            repo.remote("origin", "https://git.example.com/me/x.git").unwrap();
+            repo.config().unwrap().set_str("ideanote.username", user).unwrap();
+        };
+        link("甲", "books-test");
+        link("乙", "books-test");
+        let token = "books-test@git.example.com";
+        crate::tokens::save(token, "t").unwrap();
+
+        for bad in ["", ".", "..", "../外面", "甲/工作", "没有这个"] {
+            assert!(remove(&root, bad).is_err(), "{bad}");
+        }
+        remove(&root, "甲").unwrap();
+        let names = || all(&root).unwrap().into_iter().map(|b| b.name).collect::<Vec<_>>();
+        assert_eq!(names(), ["乙"]);
+        // 隐藏的临时目录也删干净了。
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        // 乙还在用同一个令牌。
+        assert!(crate::tokens::load(token).unwrap().is_some());
+        remove(&root, "乙").unwrap();
+        assert!(names().is_empty() && crate::tokens::load(token).unwrap().is_none());
+        assert_eq!(fs::read_to_string(dir.path().join("外面/三.md")).unwrap(), "内容");
+    }
+
+    #[test]
+    fn a_removal_cut_short_is_finished_later() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join(".removing-abc/book")).unwrap();
+        fs::write(dir.path().join(".removing-abc/book/一.md"), "").unwrap();
+        fs::create_dir(dir.path().join("甲")).unwrap();
+        assert_eq!(all(dir.path()).unwrap().len(), 1);
+        sweep(dir.path());
+        assert!(dir.path().join("甲").exists() && !dir.path().join(".removing-abc").exists());
     }
 
     #[test]

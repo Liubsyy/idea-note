@@ -38,11 +38,14 @@ export interface SecretEntry {
   draft: string;
 }
 
+/** 手机版在设置里修改口令（password）、重新生成恢复码（recovery），也用这个弹窗。 */
+export type VaultMode = "unlock" | "init" | "password" | "recovery";
+
 /** A pending unlock dialog. Resolved by VaultUnlockModal. */
 export interface UnlockRequest {
   workspace: string;
   /** "init" when the workspace has no vault yet and one must be created. */
-  mode: "unlock" | "init";
+  mode: VaultMode;
   resolve: (unlocked: boolean) => void;
 }
 
@@ -94,11 +97,14 @@ interface VaultStoreState {
   /** Bumped on every change so editor decorations rebuild. */
   rev: number;
   unlockRequest: UnlockRequest | null;
+  /** 恢复码正在生成或显示，返回手势不能关掉弹窗。 */
+  holdOpen: boolean;
 
   refresh: (workspace: string) => Promise<VaultStatus | null>;
   /** Open the vault if it isn't already, prompting when needed. Resolves false
    *  when the user backs out. */
   ensureUnlocked: (workspace: string) => Promise<boolean>;
+  request: (workspace: string, mode: VaultMode) => Promise<boolean>;
   lock: () => Promise<void>;
   /** Push a new key lifetime down to Rust. 0 disables expiry. */
   setTtlMinutes: (minutes: number) => Promise<void>;
@@ -151,6 +157,7 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
   entries: {},
   rev: 0,
   unlockRequest: null,
+  holdOpen: false,
 
   refresh: async (workspace) => {
     if (!workspace) {
@@ -190,17 +197,15 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
     if (!workspace) return false;
     const status = await get().refresh(workspace);
     if (status && !status.locked) return true;
+    return get().request(workspace, status?.initialized ? "unlock" : "init");
+  },
+
+  request: async (workspace, mode) => {
     // One dialog at a time: a second block asking while the first is open would
     // orphan the earlier promise.
     if (get().unlockRequest) return false;
     return new Promise<boolean>((resolve) => {
-      set({
-        unlockRequest: {
-          workspace,
-          mode: status?.initialized ? "unlock" : "init",
-          resolve,
-        },
-      });
+      set({ unlockRequest: { workspace, mode, resolve } });
     });
   },
 
@@ -225,7 +230,7 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
   closeUnlockRequest: (unlocked) => {
     const request = get().unlockRequest;
     if (!request) return;
-    set({ unlockRequest: null });
+    set({ unlockRequest: null, holdOpen: false });
     request.resolve(unlocked);
   },
 

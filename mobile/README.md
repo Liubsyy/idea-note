@@ -5,7 +5,10 @@ Idea Note 的 iOS 和 Android 应用，使用 Tauri 2 + React 开发。笔记是
 ## 功能
 
 - 按目录浏览笔记，支持多个笔记本
+- 用 Git 和电脑版同步，支持克隆、关联远程仓库和处理冲突
+- 用 GitHub 或 Gitee 登录后直接选仓库，要先[注册应用](auth-service/README.md)；用 Gitee 还要部署登录服务
 - 所见即所得的 Markdown 编辑，支持表格、公式、Mermaid 图表、折叠块等
+- 直接运行笔记里的 JavaScript 和 Python 代码块，不需要联网
 - 笔记内容加密
 - 全文搜索
 - 浅色和深色外观
@@ -46,7 +49,10 @@ npm run tauri ios init
 cp src-tauri/icons/ios/*.png src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset/
 ```
 
-Intel Mac 还要在 `src-tauri/gen/apple/project.yml` 的 `ARCHS:` 下面加一行 `SUPPORTED_PLATFORMS: iphonesimulator`（缩进对齐），再在该目录运行 `xcodegen`。
+再改 `src-tauri/gen/apple/project.yml`（缩进和相邻行对齐），然后在该目录运行 `xcodegen`：
+
+- 在 `- sdk: UIKit.framework` 下面加两行：`- sdk: libz.tbd` 和 `- sdk: libiconv.tbd`。同步功能要用，不加会链接失败；运行过 `npm run iphone` 的话已自动加好。
+- Intel Mac 还要在 `ARCHS:` 下面加一行 `SUPPORTED_PLATFORMS: iphonesimulator`。
 
 启动：
 
@@ -82,6 +88,7 @@ npm run iphone
 | --- | --- |
 | `npm test` | 运行前端测试 |
 | `cargo test --lib` | 运行后端测试，在 `src-tauri/` 目录里执行 |
+| `cargo test --lib real_ -- --ignored` | 需要联网的 HTTPS 测试，在 `src-tauri/` 目录里执行 |
 | `npm run build` | 类型检查并打包前端 |
 | `npm run iphone` | 打包正式版并安装到 iPhone |
 
@@ -92,5 +99,10 @@ npm run iphone
 | `src/screens/`、`src/components/shell/` | 应用界面 |
 | `src/components/Editor/`、`src/lib/`、`src/renderer/` | Markdown 编辑器和渲染 |
 | `src-tauri/` | Rust 后端 |
+| `auth-service/` | GitHub 和 Gitee 登录服务，单独部署 |
 | `samples/` | 示例笔记 |
 | `tests/` | 前端测试 |
+
+## 第三方组件
+
+运行 Python 用的是 [Pyodide](https://github.com/pyodide/pyodide)，未做修改，许可证为 MPL-2.0。

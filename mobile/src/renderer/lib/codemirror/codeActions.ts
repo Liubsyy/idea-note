@@ -3,6 +3,7 @@ import { localizeElement } from "../../i18n/dom.ts";
 import { tr } from "../../i18n/core.ts";
 import { copyText } from "../clipboard";
 import { runBlock } from "../codeRun/runBlock";
+import { matchRunner } from "../codeRun/runners";
 import { useAppStore } from "../../store/useAppStore";
 
 export interface CodeActionOptions {
@@ -126,6 +127,12 @@ export function createCodeActions(view: EditorView, options: CodeActionOptions):
       }
     });
     cleanups.push(unsubscribe);
+  } else if (matchRunner(options.language, useAppStore.getState().codeRunConfig)?.enabled === false) {
+    // 电脑版能运行、手机上没有运行环境的语言。
+    const note = document.createElement("span");
+    note.className = "cm-md-code-desktop";
+    note.textContent = "在电脑上运行";
+    actions.append(note);
   }
 
   const btn = document.createElement("button");

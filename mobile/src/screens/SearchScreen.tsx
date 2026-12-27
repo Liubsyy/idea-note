@@ -56,10 +56,10 @@ export function SearchScreen() {
         <h1 className="page-title">搜索</h1>
         {!query.trim() && overview && (
           <>
-            {overview.recent.length > 0 && <h2 className="group">最近改过</h2>}
+            {overview.recent.length > 0 && <h2 className="group">最近笔记</h2>}
             {overview.recent.map((r) => (
               <button key={r.path} className="card-row" onClick={() => open(r.path)}>
-                <span className="card-head"><span className="one card-title">{title(r.path)}</span><span className="card-side">{when(r.mtime)}</span></span>
+                <span className="card-head"><span className="one card-title">{title(r.path)}</span><span className="card-side">{when(r.at)}</span></span>
                 <span className="one card-line">{plainText(r.line) || "空白笔记"}</span>
                 <span className="card-marks"><span className="one">{place(r.path)}</span><NoteMarks {...r} /></span>
               </button>

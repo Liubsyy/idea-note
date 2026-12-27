@@ -4,6 +4,7 @@ import { tr } from "../i18n/core.ts";
 
 import { invoke } from "@tauri-apps/api/core";
 import { abortable, throwIfAborted } from "./ai/cancellation";
+import { openedIn } from "./opened";
 
 export interface FileNode {
   name: string;
@@ -151,7 +152,12 @@ export function dirname(path: string): string {
 
 /* ------------------------------ 手机版的笔记本 ------------------------------ */
 
-export interface Book { name: string; path: string }
+export interface Book {
+  name: string;
+  path: string;
+  /** 关联的远程仓库地址；只存在手机上的笔记本是 null。 */
+  remote: string | null;
+}
 
 /** 首页和子目录里的一行。 */
 export interface Entry {
@@ -167,14 +173,16 @@ export interface Entry {
 
 export interface Folder { name: string; path: string; depth: number }
 
-/** 最近改过的笔记和用到的标签，line 是原样的 Markdown。 */
+/** 最近笔记和用到的标签。at 是最后一次打开或修改的时间，line 是原样的 Markdown。 */
 export interface Overview {
-  recent: { path: string; mtime: number; line: string; todos: number; locked: boolean }[];
+  recent: { path: string; at: number; line: string; todos: number; locked: boolean }[];
   tags: { name: string; count: number }[];
 }
 
 export const listBooks = () => invoke<Book[]>("books_list");
 export const createBook = (name: string) => invoke<Book>("book_create", { name });
+/** 只删手机上的这一份，远程仓库不受影响。 */
+export const removeBook = (name: string) => invoke<void>("book_remove", { name });
 export const browse = (path: string) => invoke<Entry[]>("browse", { path });
-export const bookOverview = (path: string) => invoke<Overview>("book_overview", { path });
+export const bookOverview = (path: string) => invoke<Overview>("book_overview", { path, opened: openedIn(path) });
 export const listFolders = (path: string) => invoke<Folder[]>("list_folders", { path });

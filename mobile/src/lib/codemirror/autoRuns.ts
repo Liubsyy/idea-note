@@ -7,7 +7,7 @@
 // in this note. `open` starts with nothing at all, so it is the one place where
 // merely opening a file executes code, and it is deliberately limited:
 //
-//   - it never fires in read-only mode;
+//   - 电脑版只读时不触发；手机打开笔记就是只读的阅读模式，所以照常触发；
 //   - it fires once per opening of the note (per `docKey`), so rebuilding the
 //     preview extensions — switching view mode, loading the runner table —
 //     doesn't spawn a process behind the reader's back;
@@ -118,7 +118,7 @@ export const autoRuns = ViewPlugin.fromClass(
 
     /** Fire every `run=open` block that hasn't run for this opening yet. */
     runOnOpen() {
-      if (this.view.state.readOnly) return;
+      if (!canInteract(this.view.state)) return;
       const { activeFilePath, docKey } = useAppStore.getState();
       if (docKey !== openedDocKey) {
         openedDocKey = docKey;

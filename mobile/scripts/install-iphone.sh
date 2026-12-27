@@ -87,6 +87,14 @@ if [ ! -d "$GEN" ]; then
   npm run tauri ios init -- --ci
 fi
 cp src-tauri/icons/ios/*.png "$GEN/Assets.xcassets/AppIcon.appiconset/"
+# 同步功能里的 libgit2 要用这两个系统库，Tauri 生成的工程没有链接；模拟器也需要，所以补上后不恢复
+if ! grep -q "sdk: libz.tbd" "$GEN/project.yml"; then
+  sed -i '' 's/^\( *\)- sdk: UIKit\.framework$/&\
+\1- sdk: libz.tbd\
+\1- sdk: libiconv.tbd/' "$GEN/project.yml"
+  grep -q "sdk: libz.tbd" "$GEN/project.yml" || die "没能给 iOS 工程加上 libz 和 libiconv，检查 mobile/$GEN/project.yml"
+  (cd "$GEN" && xcodegen --quiet)
+fi
 if grep -q "SUPPORTED_PLATFORMS: iphonesimulator" "$GEN/project.yml"; then
   cp "$GEN/project.yml" "$TMP/project.yml"
   sed -i '' '/SUPPORTED_PLATFORMS: iphonesimulator/d' "$GEN/project.yml"

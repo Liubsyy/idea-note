@@ -29,12 +29,11 @@ export interface CollectedInputs {
 export type CollectResult = { ok: CollectedInputs } | { error: string };
 
 /**
- * Cap on the JSON payload handed over as an environment variable. Windows
- * limits both a single variable and the whole block; past this the payload
- * keeps the paths and drops the bulky file contents, which is exactly what the
- * `<name>_path` channel is for.
+ * Cap on the JSON payload handed over as an environment variable. 电脑版受系统
+ * 限制只有 32 KB，超过就让脚本按路径自己读文件；手机上脚本读不到文件，但环境变量
+ * 也没有长度限制，所以放宽到装得下 2 MB 的数据文件。
  */
-const MAX_PAYLOAD = 32 * 1024;
+const MAX_PAYLOAD = 16 * 1024 * 1024;
 
 const summarize = (values: Record<string, unknown>): string => {
   const parts = Object.entries(values)
