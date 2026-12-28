@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Ellipsis, List, LockOpen, Pencil, Search } from "lucide-react";
+import { Bot, Ellipsis, List, LockOpen, Pencil, Search } from "lucide-react";
 import { openSearchPanel } from "@codemirror/search";
 import { CodeMirrorEditor } from "../components/Editor/CodeMirrorEditor";
 import { EditorBar, PlainBar } from "../components/shell/EditorBar";
@@ -9,6 +9,7 @@ import { lockNow } from "../lib/crypto/commands";
 import { hasConflicts } from "../lib/conflicts";
 import { isMarkdownFile } from "../lib/fs";
 import { toTop } from "../lib/toTop";
+import { openChat } from "./ChatScreen";
 import { title, useAppStore } from "../store/useAppStore";
 import { useVaultStore } from "../store/useVaultStore";
 import { ConflictView } from "./ConflictView";
@@ -49,6 +50,7 @@ export function NoteScreen() {
         <div className="dock">
           <div className="dock-group">
             {isMarkdownFile(path) && <button onClick={() => openSheet("outline")}><List size={20} />大纲</button>}
+            <button onClick={() => openChat(path)}><Bot size={20} />助手</button>
             <button onClick={find}><Search size={20} />查找</button>
           </div>
           <button className="fab" aria-label="编辑笔记" onClick={() => void edit()}><Pencil size={22} /></button>

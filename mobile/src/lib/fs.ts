@@ -98,6 +98,10 @@ export async function reportCreated<T extends string | string[] | null>(request:
 export const writeBinaryFile = (dir: string, name: string, data: number[]) =>
   reportCreated(invoke<string>("write_binary_file", { dir, name, data }));
 
+/** 把已有的文件复制到目录里，重名时加编号。返回实际写入的路径。 */
+export const saveFileToDir = (src: string, dir: string, name: string) =>
+  reportCreated(invoke<string>("save_file_to_dir", { src, dir, name }));
+
 export const createFile = (dir: string, name: string) =>
   reportCreated(invoke<string>("create_file", { dir, name }));
 
@@ -181,6 +185,7 @@ export interface Overview {
 
 export const listBooks = () => invoke<Book[]>("books_list");
 export const createBook = (name: string) => invoke<Book>("book_create", { name });
+export const renameBook = (name: string, newName: string) => invoke<Book>("book_rename", { name, newName });
 /** 只删手机上的这一份，远程仓库不受影响。 */
 export const removeBook = (name: string) => invoke<void>("book_remove", { name });
 export const browse = (path: string) => invoke<Entry[]>("browse", { path });

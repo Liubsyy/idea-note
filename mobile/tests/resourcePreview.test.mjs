@@ -28,6 +28,7 @@ const dependencies = {
   './inlineHtml': {},
   './linkClick': { openLinkTargetSafe: (url) => opened.push(url) },
   './markdownActions': { openResourcePrompt() {} },
+  './press': { holdPress() {} },
 };
 const exports = {};
 vm.runInNewContext(ts.transpileModule(

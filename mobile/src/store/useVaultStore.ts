@@ -38,8 +38,8 @@ export interface SecretEntry {
   draft: string;
 }
 
-/** 手机版在设置里修改口令（password）、重新生成恢复码（recovery），也用这个弹窗。 */
-export type VaultMode = "unlock" | "init" | "password" | "recovery";
+/** 手机版在设置里修改口令（password）、重新生成恢复码（recovery）、打开面容或指纹解锁（biometry），也用这个弹窗。 */
+export type VaultMode = "unlock" | "init" | "password" | "recovery" | "biometry";
 
 /** A pending unlock dialog. Resolved by VaultUnlockModal. */
 export interface UnlockRequest {

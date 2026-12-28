@@ -1273,6 +1273,8 @@ pub struct VaultStatus {
     pub initialized: bool,
     pub locked: bool,
     pub active_key_id: String,
+    /// 手机版：主密钥的标识，见 key_mark。
+    key_mark: Option<String>,
     pub slots: Vec<SlotInfo>,
     /// -1 = immediate, 0 = never, >0 = minutes from successful unlock.
     pub ttl_minutes: i64,
@@ -1342,6 +1344,7 @@ pub fn vault_status(workspace: String, vault: State<'_, Vault>) -> Result<VaultS
             initialized: false,
             locked: true,
             active_key_id: String::new(),
+            key_mark: None,
             slots: Vec::new(),
             ttl_minutes: state.ttl_minutes,
             expires_in_secs: None,
@@ -1355,6 +1358,7 @@ pub fn vault_status(workspace: String, vault: State<'_, Vault>) -> Result<VaultS
         expires_in_secs: state.expires_in_secs(Path::new(&workspace)),
         rotation_pending: file.rotation.is_some(),
         active_key_id: file.active_key_id.clone(),
+        key_mark: mark_of(&file),
         slots: file
             .slots
             .iter()
@@ -1457,6 +1461,46 @@ pub async fn vault_unlock(
     }
     let mut state = vault.lock().map_err(|_| "vault state poisoned")?;
     state.begin_session(PathBuf::from(&workspace), active_key_id, keys);
+    vault.notify_expiry_changed();
+    Ok(())
+}
+
+/// 手机版：当前主密钥的标识。编号在每个笔记本里都从 k1 开始，不能用来区分；
+/// 恢复码那一格是主密钥加密后的结果，每次都带随机数，不会重复，改口令也不会变。
+pub fn key_mark(workspace: &Path) -> Option<String> {
+    read_vault(&workspace.to_string_lossy()).ok()?.as_ref().and_then(mark_of)
+}
+
+fn mark_of(file: &VaultFile) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let slot = file.slots.iter().find(|s| s.kind == "recovery" && s.key_id == file.active_key_id)?;
+    Some(Sha256::digest(&slot.wrapped).iter().take(16).map(|b| format!("{b:02x}")).collect())
+}
+
+/// 手机版：核对口令或恢复码后取出主密钥，交给系统钥匙串保管（见 biometry.rs）。
+pub fn export_key(workspace: &str, secret: &str) -> Result<(String, Zeroizing<[u8; KEY_LEN]>), String> {
+    let file = read_vault(workspace)?.ok_or_else(|| ERR_NOT_INITIALIZED.to_string())?;
+    if file.rotation.is_some() {
+        return Err(ERR_ROTATION_PENDING.to_string());
+    }
+    let mark = mark_of(&file).ok_or_else(|| ERR_BAD_FORMAT.to_string())?;
+    Ok((mark, open_key_from_slots(&file.slots, secret, &file.active_key_id)?))
+}
+
+/// 手机版：用钥匙串里取出的主密钥解锁。验证期间口令文件可能变了，所以再核对一次标识，
+/// 用错的主密钥加密的内容以后解不开。
+pub fn unlock_with_key(workspace: &str, mark: &str, key: &[u8], vault: &Vault) -> Result<(), String> {
+    let file = read_vault(workspace)?.ok_or_else(|| ERR_NOT_INITIALIZED.to_string())?;
+    if file.rotation.is_some() {
+        return Err(ERR_ROTATION_PENDING.to_string());
+    }
+    if mark_of(&file).as_deref() != Some(mark) {
+        return Err(ERR_WRONG_SECRET.to_string());
+    }
+    let key: [u8; KEY_LEN] = key.try_into().map_err(|_| ERR_BAD_FORMAT.to_string())?;
+    let keys = HashMap::from([(file.active_key_id.clone(), Zeroizing::new(key))]);
+    let mut state = vault.lock().map_err(|_| "vault state poisoned")?;
+    state.begin_session(PathBuf::from(workspace), file.active_key_id, keys);
     vault.notify_expiry_changed();
     Ok(())
 }
@@ -1732,6 +1776,22 @@ pub fn secret_decrypt(
 }
 
 /* ---------------------------------- tests ------------------------------- */
+
+/// 给 biometry.rs 的测试用：不走正式的口令参数，那个故意很慢。
+#[cfg(test)]
+pub fn init_for_test(workspace: &str, secret: &str) {
+    let mut mk = [0u8; KEY_LEN];
+    random_bytes(&mut mk);
+    // 和 vault_init 一样，编号总是 k1。
+    let slot = |id, kind, secret| make_slot_with(id, kind, "", "k1", secret, &mk, 32, 1).unwrap();
+    let slots = vec![slot("s1", "password", secret), slot("s2", "recovery", "abcd")];
+    write_vault(workspace, &VaultFile { version: VAULT_VERSION, active_key_id: "k1".into(), slots, rotation: None }).unwrap();
+}
+
+#[cfg(test)]
+pub fn unlocked_for_test(vault: &Vault, workspace: &str) -> bool {
+    vault.lock().unwrap().is_unlocked_for(Path::new(workspace))
+}
 
 #[cfg(test)]
 mod tests {

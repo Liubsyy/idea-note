@@ -3,8 +3,8 @@ import { EditorView } from "@codemirror/view";
 import { openSearchPanel } from "@codemirror/search";
 import { selectAll } from "@codemirror/commands";
 import {
-  BookOpen, Check, ClipboardPaste, CloudDownload, CodeXml, Copy, Ellipsis, Folder, FolderInput, Image, Lock, Pencil, Plus,
-  Replace, Scissors, Search, SquareCheckBig, TextSelect, Trash2, Type,
+  BookOpen, Check, ClipboardPaste, CloudDownload, CodeXml, Copy, Ellipsis, Folder, FolderInput, Image, ListChecks, Lock, Pencil, Plus,
+  Replace, Scissors, Search, Share2, SquareCheckBig, TextSelect, Trash2, Type,
 } from "lucide-react";
 import { getActiveView } from "../../lib/codemirror/activeView";
 import { copyEditorSelectionSafe } from "../../lib/codemirror/resourceClipboard";
@@ -19,8 +19,11 @@ import { removeRisk, sameName, type RemoveRisk } from "../../lib/removeBook";
 import { extractOutline } from "../../lib/outline";
 import { countWords } from "../../lib/plainText";
 import { BookBadge } from "./BookBadge";
+import { ChatModel, Chats } from "./ChatSheets";
+import { AttachmentDir, ImageDir } from "./FileDirSheet";
 import { RunOutput } from "./RunOutput";
-import { placeName, targetPath, title, useAppStore } from "../../store/useAppStore";
+import { ShareSheet } from "./ShareSheet";
+import { inside, placeName, targetPath, title, useAppStore } from "../../store/useAppStore";
 import { openRemote } from "../../store/useAccountStore";
 import { useBookSync, useSyncStore } from "../../store/useSyncStore";
 import { useVaultStore } from "../../store/useVaultStore";
@@ -28,13 +31,18 @@ import { useVaultStore } from "../../store/useVaultStore";
 export function Sheets() {
   const sheet = useAppStore((s) => s.sheet);
   const close = useAppStore((s) => s.closeSheet);
+  // 长按列表里的一项弹出的菜单在屏幕中间；笔记页右上角“…”的仍从底部出来。
+  const middle = useAppStore((s) => {
+    const top = s.stack[s.stack.length - 1];
+    return s.sheet === "more" && !!s.target && !(top && "path" in top && top.path === s.target.path);
+  });
   // levels 是文件夹页顶部的下拉列表，由 DirScreen 显示。
   if (!sheet || sheet === "levels") return null;
-  const Body = { books: Books, newBook: NewBook, bookMore: BookMore, removeBook: RemoveBook, capture: Create, outline: Outline, more: More, move: Move, remove: Remove, selection: Selection, run: RunOutput }[sheet];
+  const Body = { books: Books, newBook: NewBook, bookMore: BookMore, removeBook: RemoveBook, capture: Create, outline: Outline, more: More, move: Move, remove: Remove, selection: Selection, run: RunOutput, share: ShareSheet, chats: Chats, chatModel: ChatModel, imageDir: ImageDir, attachmentDir: AttachmentDir }[sheet];
   return (
     <>
       <div className="scrim" onClick={close} />
-      <div key={sheet} className="sheet" role="dialog" aria-modal="true">
+      <div key={sheet} className={`sheet ${middle ? "middle" : ""}`} role="dialog" aria-modal="true">
         <div className="grip" />
         <Body />
       </div>
@@ -98,13 +106,23 @@ const useTargetBook = () => useAppStore((s) => s.books.find((b) => b.path === s.
 
 function BookMore() {
   const book = useTargetBook();
+  const { phase } = useBookSync(book?.path ?? null);
   if (!book) return null;
+  const rename = () => {
+    const { openPrompt, renameBook } = useAppStore.getState();
+    useAppStore.setState({ sheet: null, target: null });
+    openPrompt({
+      title: "重命名笔记本", subtitle: book.remote ? "只改手机上的名字，远程仓库不变" : undefined, icon: "folder",
+      placeholder: "笔记本的名字", confirmLabel: "保存", defaultValue: book.name, onSubmit: (name) => renameBook(book, name),
+    });
+  };
   return (
     <>
       <div className="sheet-head">
         <h2 className="one">{book.name}</h2>
         <p className="one">{bookPlace(book)}</p>
       </div>
+      <Item icon={<Pencil size={21} />} label="重命名" hint={phase && "同步完再改"} disabled={!!phase} onClick={rename} />
       <Item icon={<Trash2 size={21} />} label="从手机上删除" danger onClick={() => useAppStore.getState().openSheet("removeBook")} />
     </>
   );
@@ -307,7 +325,7 @@ function Capture() {
       el.scrollTop = el.scrollHeight;
     });
   };
-  const addImage = () => void pickCaptureImage().then((link) => link && add(`![](<${link}>)\n`), fail("插入图片失败"));
+  const addImage = () => void pickCaptureImage(to.append ? dirname(to.path) : to.path).then((link) => link && add(`![](<${link}>)\n`), fail("插入图片失败"));
   const save = async () => {
     if (busy) return;
     if (!text.trim()) return useAppStore.getState().showToast("先写点什么");
@@ -344,11 +362,11 @@ function Capture() {
   );
 }
 
-function FolderList({ root, current, exclude, onPick }: { root: string; current: string; exclude?: string; onPick: (path: string) => void }) {
+function FolderList({ root, current, exclude, onPick }: { root: string; current: string; exclude: string[]; onPick: (path: string) => void }) {
   const [folders, setFolders] = useState<FolderRow[]>([]);
   useEffect(() => { listFolders(root).then(setFolders, fail("读取文件夹失败")); }, [root]);
   const rows = [{ name: basename(root), path: root, depth: -1 }, ...folders]
-    .filter((f) => !exclude || (f.path !== exclude && !f.path.startsWith(`${exclude}/`)));
+    .filter((f) => !exclude.some((path) => inside(f.path, path)));
   return (
     <div className="sheet-list">
       {rows.map((f) => (
@@ -387,20 +405,27 @@ function Outline() {
   );
 }
 
+const kindOf = (path: string, isDir: boolean) => (isDir ? "文件夹" : isMarkdownFile(path) ? "笔记" : "文件");
+
 function More() {
   const content = useAppStore((s) => s.content);
+  const open = useAppStore((s) => s.activeFilePath);
+  const screen = useAppStore((s) => { const top = s.stack[s.stack.length - 1]; return top?.kind === "dir" ? top.path : null; });
   const target = useAppStore((s) => s.target);
   const { openSheet, closeSheet, openPrompt, renameTarget, setMode } = useAppStore.getState();
   const path = targetPath();
   if (!path) return null;
   const isDir = !!target?.isDir;
+  const kind = kindOf(path, isDir);
   const name = isDir ? basename(path) : title(path);
+  /** 从文件列表里长按打开的。 */
+  const listed = !!target && dirname(path) === screen;
   const rename = () => {
     // 面板先关，对象要留到提交时用。
     useAppStore.setState({ sheet: null });
     openPrompt({
-      title: isDir ? "重命名文件夹" : "重命名笔记", subtitle: `在「${basename(dirname(path))}」里`, icon: isDir ? "folder" : "note",
-      placeholder: isDir ? "文件夹的名字" : "笔记的名字", confirmLabel: "保存", defaultValue: name, onSubmit: (value) => {
+      title: `重命名${kind}`, subtitle: `在「${basename(dirname(path))}」里`, icon: isDir ? "folder" : "note",
+      placeholder: `${kind}的名字`, confirmLabel: "保存", defaultValue: name, onSubmit: (value) => {
         useAppStore.setState({ target });
         return renameTarget(value);
       },
@@ -410,25 +435,43 @@ function More() {
     <>
       <div className="sheet-head">
         <h2 className="one">{name}</h2>
-        <p className="one">{isDir ? placeName(dirname(path)) : `${placeName(dirname(path))}，${countWords(content)} 字`}</p>
+        <p className="one">{placeName(dirname(path))}{path === open && `，${countWords(content)} 字`}</p>
       </div>
       <Item icon={<Pencil size={21} />} label="重命名" onClick={rename} />
       <Item icon={<FolderInput size={21} />} label="移到其他目录" onClick={() => openSheet("move")} />
-      {!isDir && isMarkdownFile(path) && <Item icon={<CodeXml size={21} />} label="编辑 Markdown 源码" onClick={() => { closeSheet(); void setMode("source"); }} />}
-      <Item icon={<Trash2 size={21} />} label={isDir ? "删除文件夹" : "删除笔记"} danger onClick={() => openSheet("remove")} />
+      {(isDir || isMarkdownFile(path)) && <Item icon={<Share2 size={21} />} label="分享" onClick={() => openSheet("share")} />}
+      {path === open && isMarkdownFile(path) && <Item icon={<CodeXml size={21} />} label="编辑 Markdown 源码" onClick={() => { closeSheet(); void setMode("source"); }} />}
+      {listed && <Item icon={<ListChecks size={21} />} label="多选" onClick={() => useAppStore.setState({ sheet: null, target: null, picked: [path] })} />}
+      <Item icon={<Trash2 size={21} />} label={`删除${kind}`} danger onClick={() => openSheet("remove")} />
     </>
   );
 }
 
 function Move() {
   const target = useAppStore((s) => s.target);
+  // 处理时选中的会逐个减少，面板上的数字不跟着变。
+  const [picked] = useState(() => useAppStore.getState().picked);
   const root = useAppStore((s) => s.workspacePath ?? "");
+  const [busy, setBusy] = useState(false);
+  if (picked) {
+    if (!picked.length) return null;
+    return (
+      <>
+        <h2>把 {picked.length} 项移到</h2>
+        <FolderList root={root} current={dirname(picked[0])} exclude={picked} onPick={(dir) => {
+          if (busy) return;
+          setBusy(true);
+          void useAppStore.getState().movePicked(dir).catch(fail("移动失败")).finally(() => setBusy(false));
+        }} />
+      </>
+    );
+  }
   const path = targetPath();
   if (!path) return null;
   return (
     <>
       <h2>移到</h2>
-      <FolderList root={root} current={dirname(path)} exclude={target?.isDir ? path : undefined}
+      <FolderList root={root} current={dirname(path)} exclude={target?.isDir ? [path] : []}
         onPick={(dir) => void useAppStore.getState().moveTarget(dir).catch(fail("移动失败"))} />
     </>
   );
@@ -436,18 +479,23 @@ function Move() {
 
 function Remove() {
   const target = useAppStore((s) => s.target);
-  const { closeSheet, removeTarget } = useAppStore.getState();
+  // 处理时选中的会逐个减少，面板上的数字不跟着变。
+  const [picked] = useState(() => useAppStore.getState().picked);
+  const { closeSheet, removeTarget, removePicked } = useAppStore.getState();
   const [busy, setBusy] = useState(false);
-  const path = targetPath();
+  const path = picked ? picked[0] : targetPath();
   if (!path) return null;
+  const isDir = !!target?.isDir;
   const remove = () => {
     setBusy(true);
-    void removeTarget().catch((e) => { setBusy(false); fail("删除失败")(e); });
+    void (picked ? removePicked() : removeTarget()).catch((e) => { setBusy(false); fail("删除失败")(e); });
   };
   return (
     <div className="sheet-form">
-      <h2>删除「{title(path)}」？</h2>
-      <p className="c-soft">{target?.isDir ? "文件夹里的所有笔记和文件会一起从这台手机上删除，不能撤销。" : "这篇笔记会从这台手机上删除，不能撤销。"}</p>
+      <h2>{picked ? `删除选中的 ${picked.length} 项？` : `删除「${title(path)}」？`}</h2>
+      <p className="c-soft">{picked ? "会从这台手机上删除，文件夹连同里面的所有内容一起删，不能撤销。"
+        : isDir ? "文件夹里的所有笔记和文件会一起从这台手机上删除，不能撤销。"
+        : `这${isMarkdownFile(path) ? "篇笔记" : "个文件"}会从这台手机上删除，不能撤销。`}</p>
       <button className="primary bad" disabled={busy} onClick={remove}>删除</button>
       <button className="plain" onClick={closeSheet}>取消</button>
     </div>

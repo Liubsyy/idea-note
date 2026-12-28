@@ -42,6 +42,11 @@ export function withoutBook(all: Opened, book: string): Opened {
   return rest;
 }
 
+export function withBookRenamed(all: Opened, from: string, to: string): Opened {
+  const { [from]: notes, ...rest } = all;
+  return notes ? { ...rest, [to]: notes } : all;
+}
+
 const read = () => parseOpened(localStorage.getItem(KEY));
 const write = (all: Opened) => localStorage.setItem(KEY, JSON.stringify(all));
 const basename = (root: string) => root.slice(root.lastIndexOf("/") + 1);
@@ -49,6 +54,7 @@ const within = (root: string, path: string) => path.slice(root.length + 1);
 
 export const noteOpened = (root: string, path: string) => write(withOpened(read(), basename(root), within(root, path), Date.now()));
 export const openedMoved = (root: string, from: string, to: string) => write(withMoved(read(), basename(root), within(root, from), within(root, to)));
+export const openedBookRenamed = (from: string, to: string) => write(withBookRenamed(read(), from, to));
 export const forgetOpened = (root: string) => write(withoutBook(read(), basename(root)));
 
 /** 这个笔记本里各篇笔记的打开时间。 */

@@ -143,12 +143,41 @@ pub async fn book_create(app: AppHandle, name: String) -> Result<Book, String> {
     Ok(Book::at(&dir))
 }
 
+/// 目录名就是笔记本的名字。同步正在进行时由界面拦住。
+#[tauri::command]
+pub async fn book_rename(app: AppHandle, name: String, new_name: String) -> Result<Book, String> {
+    crate::git::blocking(move || {
+        let book = rename(&root(&app)?, &name, &new_name)?;
+        crate::shares::book_renamed(&app, &name, &book.name)?;
+        Ok(book)
+    })
+    .await
+}
+
+fn rename(root: &Path, name: &str, new_name: &str) -> Result<Book, String> {
+    use std::os::unix::fs::MetadataExt;
+    let new_name = clean_name(new_name)?;
+    let book = all(root)?.into_iter().find(|b| b.name == name).ok_or("找不到这个笔记本")?;
+    let (from, to) = (PathBuf::from(&book.path), root.join(&new_name));
+    // 只改大小写时，有的文件系统会说新名字已经存在，其实就是它自己。
+    let id = |p: &Path| fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
+    if to.exists() && id(&to) != id(&from) {
+        return Err("已经有同名的笔记本".into());
+    }
+    crate::git::locked(&from, || fs::rename(&from, &to)).map_err(|e| format!("重命名失败：{e}"))?;
+    Ok(Book::at(&to))
+}
+
 const REMOVING: &str = ".removing-";
 
 /// 只删手机上的这一份，远程仓库不受影响。
 #[tauri::command]
 pub async fn book_remove(app: AppHandle, name: String) -> Result<(), String> {
-    crate::git::blocking(move || remove(&root(&app)?, &name)).await
+    crate::git::blocking(move || {
+        remove(&root(&app)?, &name)?;
+        crate::shares::book_removed(&app, &name)
+    })
+    .await
 }
 
 /// 先改成隐藏的名字再删：改名一步完成，中途被结束也不会留下半个笔记本，正在进行的同步也写不回来。
@@ -157,6 +186,7 @@ fn remove(root: &Path, name: &str) -> Result<(), String> {
     let book = all(root)?.into_iter().find(|b| b.name == name).ok_or("找不到这个笔记本")?;
     let dir = PathBuf::from(&book.path);
     let token = crate::git::token_of(&dir);
+    let key = crate::crypto::key_mark(&dir);
     let gone = tempfile::Builder::new()
         .prefix(REMOVING)
         .tempdir_in(root)
@@ -173,6 +203,12 @@ fn remove(root: &Path, name: &str) -> Result<(), String> {
         let used = all(root)?.iter().any(|b| crate::git::token_of(Path::new(&b.path)).as_ref() == Some(&token));
         if !used {
             let _ = crate::tokens::delete(&token);
+        }
+    }
+    // 面容、指纹解锁用的密钥也一样：同一个仓库可能克隆了两份。
+    if let Some(key) = key {
+        if !all(root)?.iter().any(|b| crate::crypto::key_mark(Path::new(&b.path)).as_ref() == Some(&key)) {
+            crate::biometry::forget(&key);
         }
     }
     Ok(())
@@ -569,6 +605,24 @@ mod tests {
         remove(&root, "乙").unwrap();
         assert!(names().is_empty() && crate::tokens::load(token).unwrap().is_none());
         assert_eq!(fs::read_to_string(dir.path().join("外面/三.md")).unwrap(), "内容");
+    }
+
+    #[test]
+    fn renaming_moves_the_whole_notebook_and_never_overwrites_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("Notes/工作")).unwrap();
+        fs::write(root.join("Notes/工作/一.md"), "内容").unwrap();
+        fs::create_dir(root.join("乙")).unwrap();
+        for bad in ["", "../外面", "a/b", ".git", "乙"] {
+            assert!(rename(root, "Notes", bad).is_err(), "{bad}");
+        }
+        assert!(rename(root, "没有这个", "丙").is_err());
+        // 只改大小写也可以。
+        assert_eq!(rename(root, "Notes", " notes ").unwrap().name, "notes");
+        assert_eq!(rename(root, "notes", "新名字").unwrap().name, "新名字");
+        assert_eq!(fs::read_to_string(root.join("新名字/工作/一.md")).unwrap(), "内容");
+        assert_eq!(all(root).unwrap().len(), 2);
     }
 
     #[test]

@@ -43,6 +43,7 @@ import {
 import { parseAdvanced } from "./livePreview";
 import { renderInlineHtml, sanitizeHtml } from "./inlineHtml";
 import { openLinkTargetSafe } from "./linkClick";
+import { holdPress } from "./press";
 import { copyText, readClipboardText } from "../clipboard";
 
 type Align = "left" | "center" | "right" | "";
@@ -1318,11 +1319,7 @@ function createSourceButton(host: CellHost): HTMLButtonElement {
   localizeElement(button, "title", () => tr("显示表格源码"));
   button.setAttribute("aria-label", tr("显示表格源码"));
   button.innerHTML = SOURCE_ICON;
-  for (const type of ["pointerdown", "mousedown", "touchstart"] as const)
-    button.addEventListener(type, (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-    });
+  holdPress(button);
   button.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();

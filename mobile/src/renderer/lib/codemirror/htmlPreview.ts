@@ -45,6 +45,7 @@ import { openLinkTargetSafe } from "./linkClick";
 import { destroyCodeActions } from "./codeActions";
 import { useAppStore } from "../../store/useAppStore";
 import { canInteract } from "./interaction";
+import { holdPress } from "./press";
 
 type HtmlImage = { from: number; to: number; url: string; selected: boolean; readOnly: boolean };
 type HtmlDetails = DetailsRange & { readOnly: boolean; controlsKey: string };
@@ -122,11 +123,7 @@ function bindDetails(el: HTMLElement, view: EditorView, details: HtmlDetails) {
   localizeElement(button, "title", () => tr("显示折叠块源码"));
   localizeElement(button, "ariaLabel", () => tr("显示折叠块源码"));
   button.innerHTML = SOURCE_ICON;
-  for (const type of ["pointerdown", "mousedown", "touchstart"] as const)
-    button.addEventListener(type, (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-    });
+  holdPress(button);
   button.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();

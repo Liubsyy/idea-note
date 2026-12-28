@@ -1,15 +1,19 @@
 import "./lib/share/renderRuntime";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { listenForEditMenu } from "./lib/editMenu";
 import { listenForStatusBar } from "./lib/toTop";
 import { listenForLeaving, useAppStore } from "./store/useAppStore";
+import { startAppLock } from "./store/useAppLockStore";
 import { listenForAccounts } from "./store/useAccountStore";
+import { listenForBook } from "./store/useChatStore";
 import { startSettings } from "./store/useSettingsStore";
 import { listenForChanges } from "./store/useSyncStore";
 import "./styles/globals.css";
 import "./styles/mobile.css";
 
 startSettings();
+startAppLock();
 
 // 键盘弹出时，可见区域变小，整个界面跟着缩到键盘上方，格式栏就贴着键盘。
 const viewport = window.visualViewport;
@@ -26,7 +30,9 @@ viewport?.addEventListener("scroll", fit);
 fit();
 
 listenForLeaving();
+listenForEditMenu();
 listenForChanges();
+listenForBook();
 void listenForStatusBar();
 void listenForAccounts();
 void useAppStore.getState().init().catch((e) => {

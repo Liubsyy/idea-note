@@ -81,6 +81,20 @@ pub fn write_binary_file(dir: String, name: String, data: Vec<u8>) -> Result<Str
     Ok(dest.to_string_lossy().to_string())
 }
 
+/// Copy an existing file `src` into `dir` under `name` (a clash gets a " 2"
+/// suffix), creating the directory if needed. Returns the created path.
+#[tauri::command]
+pub fn save_file_to_dir(src: String, dir: String, name: String) -> Result<String, String> {
+    let d = PathBuf::from(&dir);
+    if !Path::new(&src).is_file() {
+        return Err(format!("not found: {src}"));
+    }
+    fs::create_dir_all(&d).map_err(|e| format!("create dir failed: {e}"))?;
+    let dest = unique_dest(&d, &name);
+    fs::copy(&src, &dest).map_err(|e| format!("copy failed: {e}"))?;
+    Ok(dest.to_string_lossy().to_string())
+}
+
 /// Join a directory and a (possibly extension-less) name into a `.md` path,
 /// returning an error if the file already exists.
 fn unique_md_path(dir: &str, name: &str) -> Result<PathBuf, String> {
@@ -235,5 +249,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("图.png"), "").unwrap();
         assert_eq!(unique_dest(dir.path(), "图.png"), dir.path().join("图 2.png"));
+    }
+
+    #[test]
+    fn a_copied_file_never_replaces_another_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |p: &str| dir.path().join(p).to_string_lossy().into_owned();
+        fs::write(path("图.png"), "新").unwrap();
+        let copy = || save_file_to_dir(path("图.png"), path("会议/图片"), "图.png".into());
+        assert_eq!(copy().unwrap(), path("会议/图片/图.png"));
+        assert_eq!(copy().unwrap(), path("会议/图片/图 2.png"));
+        assert_eq!(fs::read_to_string(path("会议/图片/图.png")).unwrap(), "新");
+        // 原文件不在时不建空文件夹。
+        assert!(save_file_to_dir(path("没有.png"), path("空"), "没有.png".into()).is_err());
+        assert!(!dir.path().join("空").exists());
     }
 }

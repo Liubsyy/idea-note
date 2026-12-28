@@ -1909,6 +1909,7 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
+ "block2",
  "chacha20poly1305",
  "chardetng",
  "encoding_rs",

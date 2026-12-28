@@ -6,6 +6,7 @@ import { EditorView, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror
 import { renderInlineHtml, sanitizeHtml } from "./inlineHtml";
 import { openLinkTargetSafe } from "./linkClick";
 import { openResourcePrompt } from "./markdownActions";
+import { holdPress } from "./press";
 
 export type ResourceRange = { from: number; to: number };
 export const setResourceSource = StateEffect.define<ResourceRange | null>();
@@ -124,11 +125,7 @@ export function bindResourcePreview(
   button.setAttribute("aria-label", button.title);
   button.innerHTML = SOURCE_ICON;
   button.addEventListener("dblclick", (event) => event.stopPropagation());
-  for (const type of ["pointerdown", "mousedown", "touchstart"] as const)
-    button.addEventListener(type, (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-    });
+  holdPress(button);
   button.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();

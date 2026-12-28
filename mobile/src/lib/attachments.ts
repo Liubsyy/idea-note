@@ -10,16 +10,17 @@ import { tr } from "../i18n/core.ts";
 import type { EditorView } from "@codemirror/view";
 import { EditorSelection } from "@codemirror/state";
 
-import { useAppStore, isDraftPath, type AttachmentLocation } from "../store/useAppStore";
+import { useAppStore, isDraftPath } from "../store/useAppStore";
+import { fileDirsOf } from "../store/useSettingsStore";
+import type { FileKind } from "./fileDirs";
 import {
   basename,
   dirname,
   isImageFile,
+  saveFileToDir,
   writeBinaryFile,
 } from "./fs";
 import { readClipboardText } from "./clipboard";
-
-type Kind = "image" | "attachment";
 
 interface Target {
   /** Absolute directory the file is written into. */
@@ -50,36 +51,19 @@ function relativeFrom(fromDir: string, toPath: string): string {
   return rel || ".";
 }
 
-/** Trim surrounding slashes from a user-entered sub-folder. */
-const trimSub = (s: string) => s.trim().replace(/^[\\/]+|[\\/]+$/g, "");
-
 /**
  * Resolve where a file of `kind` should be written and how its link is formed,
  * from the current settings + active note. Returns null (with a toast) when it
- * can't be resolved — e.g. a relative/project location while the note is an
- * unsaved draft, or an absolute location with no path configured.
+ * can't be resolved, e.g. while the note is an unsaved draft.
  */
-function resolveTarget(kind: Kind): Target | null {
+function resolveTarget(kind: FileKind): Target | null {
   const s = useAppStore.getState();
-  const location: AttachmentLocation =
-    kind === "image" ? s.imageLocation : s.attachmentLocation;
-  const rawDir = kind === "image" ? s.imageDir : s.attachmentDir;
+  const { base, sub } = fileDirsOf(basename(s.workspacePath ?? ""))[kind];
 
   const mdPath = s.activeFilePath;
   const mdDir = mdPath && !isDraftPath(mdPath) ? dirname(mdPath) : null;
 
-  if (location === "absolute") {
-    const base = rawDir.trim().replace(/[\\/]+$/g, "");
-    if (!base) {
-      s.showToast(tr("请先在设置中填写绝对目录"), "error");
-      return null;
-    }
-    return { dir: base, makeLink: (f) => joinPath(base, f) };
-  }
-
-  const sub = trimSub(rawDir);
-
-  if (location === "project") {
+  if (base === "project") {
     const ws = s.workspacePath;
     if (!ws) {
       s.showToast(tr("当前没有打开的工程，无法保存到工程目录"), "error");
@@ -205,19 +189,45 @@ export function pickImage(findTarget = () => resolveTarget("image")): Promise<st
   });
 }
 
-/** 随手记里选的图：还不知道会存到哪个目录，草稿里先写从笔记本根目录算起的路径。 */
-export function pickCaptureImage(): Promise<string | null> {
-  const { workspacePath, imageDir } = useAppStore.getState();
-  if (!workspacePath) return Promise.resolve(null);
-  return pickImage(() => ({ dir: joinPath(workspacePath, imageDir), makeLink: (f) => joinPath(imageDir, f) }));
+/**
+ * 随手记里选的图。写好后可能换个地方存，所以草稿里先写从笔记本根目录算起的路径，
+ * 开头带斜杠，保存时由 placeCaptureImages 换成正式的。
+ */
+export function pickCaptureImage(noteDir: string): Promise<string | null> {
+  const { workspacePath: root } = useAppStore.getState();
+  if (!root) return Promise.resolve(null);
+  const { base, sub } = fileDirsOf(basename(root)).image;
+  const dir = joinPath(base === "relative" ? noteDir : root, sub);
+  return pickImage(() => ({ dir, makeLink: (f) => `/${relativeFrom(root, joinPath(dir, f))}` }));
 }
 
-/** 保存随手记时，把上面的路径换成从所在目录算起的路径。 */
-export function relinkCaptureImages(text: string, noteDir: string): string {
-  const { workspacePath, imageDir } = useAppStore.getState();
-  if (!workspacePath) return text;
-  return text.replace(/(!\[[^\]]*\]\(<)([^<>\n]+)(>\))/g, (all, open: string, link: string, close: string) =>
-    link.startsWith(`${imageDir}/`) ? open + relativeFrom(noteDir, joinPath(workspacePath, link)) + close : all);
+/**
+ * 保存随手记时换成从所在目录算起的路径。图片跟着笔记放、而保存的地方又换过时，复制过去。
+ * moved 是复制过的原图，笔记存好后删掉。
+ */
+export async function placeCaptureImages(text: string, noteDir: string): Promise<{ text: string; moved: string[] }> {
+  const { workspacePath: root } = useAppStore.getState();
+  const links = new Map<string, string>();
+  const moved: string[] = [];
+  if (!root) return { text, moved };
+  const { base, sub } = fileDirsOf(basename(root)).image;
+  const dir = joinPath(noteDir, sub);
+  const pattern = /(!\[[^\]]*\]\(<)(\/[^<>\n]+)(>\))/g;
+  for (const [, , link] of text.matchAll(pattern)) {
+    if (links.has(link)) continue;
+    let path = joinPath(root, link);
+    if (base === "relative" && dirname(path) !== dir) {
+      try {
+        const copy = await saveFileToDir(path, dir, basename(path));
+        moved.push(path);
+        path = copy;
+      } catch {
+        // 原图没了，或者存不进去：留在原处，笔记照常保存。
+      }
+    }
+    links.set(link, relativeFrom(noteDir, path));
+  }
+  return { text: text.replace(pattern, (_all, open: string, link: string, close: string) => open + links.get(link) + close), moved };
 }
 
 /** 菜单里的“粘贴”只有文字；图片走系统粘贴，由 handleEditorPaste 处理。 */

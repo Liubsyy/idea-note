@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEEPEST, parsePlace, placeOf } from "../src/lib/lastPlace.ts";
-import { KEEP, parseOpened, reorder, withMoved, withOpened, withoutBook } from "../src/lib/opened.ts";
+import { KEEP, parseOpened, reorder, withBookRenamed, withMoved, withOpened, withoutBook } from "../src/lib/opened.ts";
 
 test("打开时间按笔记本分开记，只留最近的", () => {
   let all = withOpened({}, "甲", "a.md", 1);
@@ -19,6 +19,11 @@ test("改名或移动后，打开时间跟着走", () => {
   assert.deepEqual(withMoved(all, "甲", "工作", "归档/工作"), { 甲: { "归档/工作/a.md": 1, "工作2/b.md": 2 } });
   assert.deepEqual(withMoved(all, "甲", "工作/a.md", "c.md"), { 甲: { "c.md": 1, "工作2/b.md": 2 } });
   assert.equal(withMoved(all, "没有", "a", "b"), all);
+});
+
+test("笔记本改名后，打开时间还在", () => {
+  assert.deepEqual(withBookRenamed({ 甲: { "a.md": 1 }, 乙: { "b.md": 2 } }, "甲", "丙"), { 乙: { "b.md": 2 }, 丙: { "a.md": 1 } });
+  assert.deepEqual(withBookRenamed({ 乙: { "b.md": 2 } }, "甲", "丙"), { 乙: { "b.md": 2 } });
 });
 
 test("记录存坏了就重新开始", () => {

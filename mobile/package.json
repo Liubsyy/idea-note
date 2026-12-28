@@ -28,6 +28,7 @@
     "@tauri-apps/plugin-opener": "2.5.4",
     "codemirror": "6.0.2",
     "construct-style-sheets-polyfill": "3.1.0",
+    "diff": "9.0.0",
     "dompurify": "3.4.17",
     "katex": "0.19.0",
     "lucide-react": "0.469.0",

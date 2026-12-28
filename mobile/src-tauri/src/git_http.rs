@@ -253,21 +253,26 @@ struct Reply {
 }
 
 impl Reply {
-    fn new(mut body: impl Read + Send + 'static) -> Self {
-        let (tx, chunks) = sync_channel(8);
-        std::thread::spawn(move || loop {
-            let mut buf = vec![0; 64 * 1024];
-            let part = body.read(&mut buf).map(|n| {
-                buf.truncate(n);
-                buf
-            });
-            let end = !matches!(&part, Ok(b) if !b.is_empty());
-            if tx.send(part).is_err() || end {
-                return;
-            }
-        });
-        Reply { chunks, current: io::Cursor::default() }
+    fn new(body: impl Read + Send + 'static) -> Self {
+        Reply { chunks: parts(body), current: io::Cursor::default() }
     }
+}
+
+/// 在单独的线程里一段段读。读完或出错后结束；这边不要了，它也会停下并断开连接。
+pub fn parts(mut body: impl Read + Send + 'static) -> Receiver<io::Result<Vec<u8>>> {
+    let (tx, chunks) = sync_channel(8);
+    std::thread::spawn(move || loop {
+        let mut buf = vec![0; 64 * 1024];
+        let part = body.read(&mut buf).map(|n| {
+            buf.truncate(n);
+            buf
+        });
+        let end = !matches!(&part, Ok(b) if !b.is_empty());
+        if tx.send(part).is_err() || end {
+            return;
+        }
+    });
+    chunks
 }
 
 impl Read for Reply {

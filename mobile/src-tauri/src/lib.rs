@@ -1,16 +1,22 @@
 // Idea Note 移动端后端。encoding、crypto、tree 拷贝自电脑版（见 ../../PC来源.md），
-// files 改自电脑版，accounts、books、git、git_http、signature、status_bar、tokens 是移动端自己的。
+// files 改自电脑版，其余是移动端自己的。shares 的记录格式和电脑版相同。
 
 mod accounts;
+mod app_lock;
+mod assistant;
+mod biometry;
 mod books;
 // 与电脑版保持一致，手机上暂时用不到的函数也留着。
 #[allow(dead_code)]
 mod crypto;
 #[allow(dead_code)]
 mod encoding;
+mod edit_menu;
 mod files;
 mod git;
 mod git_http;
+mod http;
+mod shares;
 mod signature;
 #[cfg(target_os = "ios")]
 mod status_bar;
@@ -42,6 +48,7 @@ fn fill_screen(app: &tauri::App) -> tauri::Result<()> {
         window.with_webview(move |webview| unsafe {
             status_bar::catch_taps(handle, &*webview.inner().cast());
             let webview = webview.inner().cast::<AnyObject>();
+            edit_menu::ios::prepare(&*webview);
             let scroll_view: *mut AnyObject = msg_send![webview, scrollView];
             let _: () = msg_send![scroll_view, setContentInsetAdjustmentBehavior: NEVER];
         })?;
@@ -92,6 +99,7 @@ pub fn run() {
         .manage(tree::NoteSearchState::default())
         .manage(encoding::EncodingState::default())
         .manage(vault)
+        .manage(http::Requests::default())
         .setup(|app| {
             #[cfg(target_os = "ios")]
             fill_screen(app)?;
@@ -107,8 +115,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             read_clipboard_text,
             set_theme,
+            edit_menu::show_edit_menu,
             books::books_list,
             books::book_create,
+            books::book_rename,
             books::book_remove,
             books::browse,
             books::book_overview,
@@ -121,6 +131,7 @@ pub fn run() {
             files::is_dir,
             files::write_file,
             files::write_binary_file,
+            files::save_file_to_dir,
             files::create_file,
             files::create_folder,
             files::rename,
@@ -152,6 +163,24 @@ pub fn run() {
             crypto::secret_encrypt,
             crypto::secret_encrypt_batch,
             crypto::secret_decrypt,
+            app_lock::app_lock_verify,
+            biometry::biometry_kind,
+            biometry::biometry_enable,
+            biometry::biometry_disable,
+            biometry::biometry_unlock,
+            shares::share_load,
+            shares::share_save,
+            shares::share_bind,
+            shares::share_moved,
+            shares::share_resource_stat,
+            shares::share_folder_scan,
+            http::http_fetch,
+            http::http_cancel,
+            assistant::ai_models_load,
+            assistant::ai_models_save,
+            assistant::chats_load,
+            assistant::chat_save,
+            assistant::chat_delete,
             signature::signature_expires
         ])
         .run(tauri::generate_context!())

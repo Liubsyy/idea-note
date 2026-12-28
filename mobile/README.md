@@ -9,7 +9,10 @@ Idea Note 的 iOS 和 Android 应用，使用 Tauri 2 + React 开发。笔记是
 - 用 GitHub 或 Gitee 登录后直接选仓库，要先[注册应用](auth-service/README.md)；用 Gitee 还要部署登录服务
 - 所见即所得的 Markdown 编辑，支持表格、公式、Mermaid 图表、折叠块等
 - 直接运行笔记里的 JavaScript 和 Python 代码块，不需要联网
-- 笔记内容加密
+- 用自己的模型服务和密钥，让 AI 助手查找、总结和修改笔记，改动先预览再写入
+- 把笔记、文件夹或整个笔记本发布成只读链接，要先部署[分享服务](../share-service/README.md)，和电脑版共用
+- 笔记内容加密，iPhone 上可以用面容或指纹解锁
+- 应用锁：iPhone 上可以设置打开应用时需要面容或指纹，和加密内容分开设置
 - 全文搜索
 - 浅色和深色外观
 

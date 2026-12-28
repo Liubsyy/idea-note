@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
+import { DEFAULT_DIRS } from "../lib/fileDirs";
 import { loadSettings, saveSettings, type Settings, type Theme } from "../lib/settings";
 import { useAppStore } from "./useAppStore";
 import { useVaultStore } from "./useVaultStore";
@@ -44,6 +45,14 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     apply(settings, before);
   },
 }));
+
+export const fileDirsOf = (book: string) => useSettingsStore.getState().fileDirs[book] ?? DEFAULT_DIRS;
+
+/** 笔记本改名后设置跟着走；to 是 null 时是删除了。 */
+export function moveFileDirs(from: string, to: string | null) {
+  const { fileDirs: { [from]: dirs, ...rest }, update } = useSettingsStore.getState();
+  if (dirs) update({ fileDirs: to === null ? rest : { ...rest, [to]: dirs } });
+}
 
 export function startSettings() {
   systemDark.addEventListener("change", () => showTheme(useSettingsStore.getState().theme));

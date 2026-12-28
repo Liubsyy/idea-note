@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, ChevronRight, Ellipsis, File, FileText, Folder, GitBranch, Image, Lock, Plus, RefreshCw, Search, Settings, Smartphone } from "lucide-react";
+import { Bot, Check, ChevronDown, ChevronRight, File, FileText, Folder, FolderInput, GitBranch, Image, Lock, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2 } from "lucide-react";
 import { BookBadge } from "../components/shell/BookBadge";
 import { TopBar } from "../components/shell/TopBar";
 import { basename, bookOverview, browse, dirname, isImageFile, isMarkdownFile, type Entry, type Overview } from "../lib/fs";
+import { useLongPress } from "../lib/longPress";
 import { reorder } from "../lib/opened";
 import { plainText } from "../lib/plainText";
+import { openChat } from "./ChatScreen";
 import { inside, title, useAppStore } from "../store/useAppStore";
 import { syncLine, useBookSync } from "../store/useSyncStore";
 
@@ -13,8 +15,6 @@ import { syncLine, useBookSync } from "../store/useSyncStore";
 const scrolls = new Map<string, number>();
 // 再回到首页时先显示上次的“最近笔记”，列表不会跳。
 const recents = new Map<string, Overview["recent"]>();
-/** 笔记不超过这么多时，列表里一眼就能看全，不另外列“最近笔记”。 */
-const FEW = 3;
 /** 要读完整个笔记本才知道最近笔记有哪些，太慢就先显示列表。 */
 const RECENT_WAIT = 250;
 
@@ -52,13 +52,14 @@ export function NoteMarks({ todos, locked }: { todos: number; locked: boolean })
 
 /** 首页顶部横着的一排，点一下接着写。 */
 function RecentNotes({ notes }: { notes: Overview["recent"] }) {
-  const { openEntry } = useAppStore.getState();
+  const { openEntry, openSheet } = useAppStore.getState();
+  const press = useLongPress((path: string) => openSheet("more", { path, isDir: false }));
   return (
     <>
       <h2 className="group">最近笔记</h2>
       <div className="recents">
         {notes.map((r) => (
-          <button key={r.path} className="recent" onClick={() => void openEntry({ path: r.path, is_dir: false })}>
+          <button key={r.path} className="recent" {...press(r.path)} onClick={() => void openEntry({ path: r.path, is_dir: false })}>
             <span className="one recent-title">{title(r.path)}</span>
             <span className="one recent-line">{plainText(r.line) || (r.locked ? "加密内容" : "空白笔记")}</span>
             <span className="recent-foot">{when(r.at)}{r.todos > 0 && <span>{r.todos} 件待办</span>}{r.locked && <Lock size={12} aria-label="有加密内容" />}</span>
@@ -148,6 +149,14 @@ export function DirScreen({ path, home }: { path: string; home: boolean }) {
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [recent, setRecent] = useState(() => (home ? reorder(recents.get(path) ?? [], path) : []));
   const listRef = useRef<HTMLDivElement>(null);
+  const picked = useAppStore((s) => s.picked);
+  const pick = (list: string[] | null) => useAppStore.setState({ picked: list });
+  const toggle = (path: string) => useAppStore.setState(({ picked: now }) => ({
+    picked: now && (now.includes(path) ? now.filter((p) => p !== path) : [...now, path]),
+  }));
+  const press = useLongPress((e: Entry) => { if (!picked) openSheet("more", { path: e.path, isDir: e.is_dir }); });
+  // 离开这一页就结束多选。
+  useEffect(() => () => useAppStore.setState({ picked: null }), []);
 
   useEffect(() => {
     let live = true;
@@ -157,7 +166,14 @@ export function DirScreen({ path, home }: { path: string; home: boolean }) {
     }, () => {});
     const settled = overview && !recents.has(path) ? Promise.race([overview, new Promise((r) => window.setTimeout(r, RECENT_WAIT))]) : null;
     browse(path).then(async (list) => { await settled; return list; }).then(
-      (list) => live && setEntries(inOrder(list)),
+      (list) => {
+        if (!live) return;
+        setEntries(inOrder(list));
+        // 同步时别处删掉的，不再算选中。
+        const now = useAppStore.getState().picked;
+        const left = now?.filter((p) => list.some((e) => e.path === p));
+        if (now && left && left.length < now.length) useAppStore.setState({ picked: left });
+      },
       (e) => { if (live) { setEntries([]); showToast(String(e), "error"); } },
     );
     return () => { live = false; };
@@ -169,7 +185,14 @@ export function DirScreen({ path, home }: { path: string; home: boolean }) {
   }, [loaded, path]);
 
   return (
-    <div className="screen">
+    <div className={`screen ${picked ? "picking" : ""}`}>
+      {picked && (
+        <div className={`pick-bar ${home ? "tall" : ""}`}>
+          <button onClick={() => pick(null)}>取消</button>
+          <span className="one row-main" role="status">已选 {picked.length} 项</span>
+          <button onClick={() => pick(picked.length === entries?.length ? [] : (entries ?? []).map((e) => e.path))}>{picked.length === entries?.length ? "全不选" : "全选"}</button>
+        </div>
+      )}
       <div className="scroll" ref={listRef} onScroll={(e) => scrolls.set(path, e.currentTarget.scrollTop)}>
         {home ? (
           <>
@@ -186,23 +209,30 @@ export function DirScreen({ path, home }: { path: string; home: boolean }) {
                   <span className="one">{line.text}</span>
                 </button>
               </div>
+              <button className="tap c-soft" aria-label="笔记助手" onClick={() => openChat(null)}><Bot size={23} strokeWidth={1.9} /></button>
+              <button className="tap c-soft" aria-label="分享这个笔记本" onClick={() => openSheet("share", { path, isDir: true })}><Share2 size={21} strokeWidth={1.9} /></button>
               <button className="tap c-soft" aria-label="设置" onClick={() => push({ kind: "settings" })}><Settings size={22} strokeWidth={1.9} /></button>
             </div>
-            {entries && recent.length > FEW && <RecentNotes notes={recent} />}
+            {entries && recent.length > 0 && <RecentNotes notes={recent} />}
           </>
         ) : (
           <>
             <TopBar>
+              <button className="tap c-soft" aria-label="笔记助手" onClick={() => openChat(null)}><Bot size={23} strokeWidth={1.9} /></button>
+              <button className="tap c-soft" aria-label="分享这个文件夹" onClick={() => openSheet("share", { path, isDir: true })}><Share2 size={21} strokeWidth={1.9} /></button>
               <button className="tap c-soft" aria-label="设置" onClick={() => push({ kind: "settings" })}><Settings size={22} strokeWidth={1.9} /></button>
-              <button className="tap c-soft" aria-label="文件夹操作" onClick={() => openSheet("more", { path, isDir: true })}><Ellipsis size={22} /></button>
             </TopBar>
             <Crumbs path={path} root={workspacePath} />
             <h1 className="page-title">{basename(path)}</h1>
           </>
         )}
         {entries?.length === 0 && <p className="empty">{home ? "还没有笔记。" : "这里还没有笔记。"}<br />点右下角的加号，记下第一条。</p>}
-        {entries?.map((e) => (
-          <button key={e.path} className="row" onClick={() => void openEntry(e)}>
+        {entries?.map((e) => {
+          const on = !!picked?.includes(e.path);
+          return (
+          <button key={e.path} className="row" {...press(e)} {...(picked && { role: "checkbox", "aria-checked": on })}
+            onClick={() => (picked ? toggle(e.path) : void openEntry(e))}>
+            {picked && <span className={`pick-dot ${on ? "on" : ""}`}>{on && <Check size={16} strokeWidth={3} />}</span>}
             <EntryIcon entry={e} />
             <span className="row-main">
               <span className="one row-name">{e.name}</span>
@@ -210,14 +240,22 @@ export function DirScreen({ path, home }: { path: string; home: boolean }) {
             </span>
             {conflicted(e) && <span className="row-conflict"><GitBranch size={14} />有冲突</span>}
             <span className="row-right">{e.is_dir ? `${e.items} 项` : when(e.mtime)}</span>
-            {e.is_dir && <ChevronRight size={18} strokeWidth={1.9} className="c-muted row-go" />}
+            {e.is_dir && !picked && <ChevronRight size={18} strokeWidth={1.9} className="c-muted row-go" />}
           </button>
-        ))}
+          );
+        })}
       </div>
-      <div className="dock">
+      {picked ? (
+        <div className="dock">
+          <div className="dock-group">
+            <button disabled={!picked.length} onClick={() => openSheet("move")}><FolderInput size={20} />移动</button>
+            <button className="c-bad" disabled={!picked.length} onClick={() => openSheet("remove")}><Trash2 size={20} />删除</button>
+          </div>
+        </div>
+      ) : <div className="dock">
         <button className="dock-search" onClick={() => push({ kind: "search" })}><Search size={20} strokeWidth={1.9} />搜索笔记</button>
         <button className="fab" aria-label="新建" onClick={() => openSheet("capture", { path, isDir: true })}><Plus size={25} strokeWidth={1.9} /></button>
-      </div>
+      </div>}
     </div>
   );
 }

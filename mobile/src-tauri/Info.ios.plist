@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh-Hans</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh-Hans</string>
+	</array>
+	<key>NSFaceIDUsageDescription</key>
+	<string>打开应用或查看加密内容时，确认是你本人</string>
+	<key>NSCameraUsageDescription</key>
+	<string>拍照后插入到笔记里</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>连接你在局域网里的模型、Git 或分享服务</string>
+</dict>
+</plist>

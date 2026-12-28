@@ -3,23 +3,26 @@
 
 import type { Platform } from "../lib/accounts";
 import { create } from "zustand";
-import { relinkCaptureImages } from "../lib/attachments";
+import { invoke } from "@tauri-apps/api/core";
+import { placeCaptureImages } from "../lib/attachments";
 import { emptyFormats, type ActiveFormats } from "../lib/codemirror/activeFormats";
 import { mobileCodeRunConfig } from "../lib/codeRun/config";
 import type { CodeRunConfig } from "../lib/codeRun/runners";
 import { flushSecretEdits } from "../lib/crypto/secretEdits";
 import {
   basename, createBook, createFile, createFolder, deletePath, dirname, fileStat, isMarkdownFile, isImageFile,
-  listBooks, movePath, readFile, removeBook, renamePath, writeFile, type Book, type Entry,
+  listBooks, movePath, readFile, removeBook, renameBook, renamePath, writeFile, type Book, type Entry,
 } from "../lib/fs";
 import { gitMerge, type Merged } from "../lib/git";
 import { parsePlace, placeOf } from "../lib/lastPlace";
 import { isBinaryName } from "../lib/newFile";
-import { forgetOpened, noteOpened, openedMoved } from "../lib/opened";
-import { useVaultStore } from "./useVaultStore";
+import { forgetOpened, noteOpened, openedBookRenamed, openedMoved } from "../lib/opened";
+import { useAppLockStore } from "./useAppLockStore";
+import { useChatStore } from "./useChatStore";
+import { moveFileDirs } from "./useSettingsStore";
+import { hasPendingSecretEdits, useVaultStore } from "./useVaultStore";
 
 export type MdViewMode = "live" | "source" | "readonly";
-export type AttachmentLocation = "relative" | "project" | "absolute";
 
 /** 手机版没有“未保存的草稿”：随手记一保存就是文件。保留判断供编辑器使用。 */
 export const isDraftPath = (p: string | null | undefined): p is string => !!p && p.startsWith("untitled://");
@@ -65,6 +68,13 @@ export type Screen =
   | { kind: "search" }
   | { kind: "sync" }
   | { kind: "settings" }
+  /** 分享服务和我的分享。 */
+  | { kind: "shares" }
+  /** 笔记助手。显示哪次对话由 useChatStore 决定。 */
+  | { kind: "chat" }
+  /** 助手的模型；id 是空的时候是添加。 */
+  | { kind: "models" }
+  | { kind: "model"; id: string | null }
   /** 选仓库在哪里 → 登录平台选仓库，或者手填地址。 */
   | { kind: "source"; purpose: "clone" | "attach" }
   /** login：当前笔记本改用这个账号；account：只登录。 */
@@ -73,7 +83,7 @@ export type Screen =
   | { kind: "remote"; purpose: "clone" | "attach" | "login" };
 
 export type Sheet =
-  | "books" | "newBook" | "bookMore" | "removeBook" | "capture" | "outline" | "more" | "move" | "remove" | "selection" | "run" | "levels";
+  | "books" | "newBook" | "bookMore" | "removeBook" | "capture" | "outline" | "more" | "move" | "remove" | "selection" | "run" | "share" | "chats" | "chatModel" | "imageDir" | "attachmentDir" | "levels";
 
 export interface Toast { id: number; message: string; kind: "success" | "error" | "info" }
 
@@ -94,10 +104,6 @@ interface AppState {
   vaultRotationBusy: boolean;
   runPanelOpen: boolean;
   toggleRunPanel: () => void;
-  imageLocation: AttachmentLocation;
-  imageDir: string;
-  attachmentLocation: AttachmentLocation;
-  attachmentDir: string;
   setContent: (content: string) => void;
   setActiveFormats: (formats: ActiveFormats) => void;
   openFile: (path: string) => Promise<void>;
@@ -114,6 +120,8 @@ interface AppState {
   sheet: Sheet | null;
   /** “更多”“移到”“删除”作用的对象，也可以是一个笔记本；为空时是当前笔记。 */
   target: { path: string; isDir: boolean } | null;
+  /** 文件列表里正在多选，这是选中的路径。没在多选时是 null。 */
+  picked: string[] | null;
   toast: Toast | null;
   /** 目录内容变了，列表要重读。 */
   treeRev: number;
@@ -121,10 +129,13 @@ interface AppState {
   init: () => Promise<void>;
   openBook: (book: Book) => Promise<void>;
   newBook: (name: string) => Promise<void>;
+  renameBook: (book: Book, name: string) => Promise<void>;
   /** 从手机上删除。删的是当前笔记本时，换到另一个。 */
   removeBook: (book: Book) => Promise<void>;
   reloadBooks: () => Promise<void>;
   push: (screen: Screen) => void;
+  /** 助手页盖在笔记上面，返回时重新读笔记，助手改过的内容就能看到。 */
+  openChat: () => Promise<void>;
   back: () => void;
   /** 跳回上面的某一层文件夹。 */
   backTo: (dir: string) => void;
@@ -141,6 +152,9 @@ interface AppState {
   renameTarget: (name: string) => Promise<void>;
   moveTarget: (dir: string) => Promise<void>;
   removeTarget: () => Promise<void>;
+  /** 移动或删除多选的那些。做不成的留着不动，仍然选中。 */
+  movePicked: (dir: string) => Promise<void>;
+  removePicked: () => Promise<void>;
   addFolder: (dir: string, name: string) => Promise<void>;
   /** name 要带扩展名。建好后直接打开。 */
   addFile: (dir: string, name: string) => Promise<void>;
@@ -179,8 +193,8 @@ function checkName(name: string) {
   if (!name || name.startsWith(".") || /[\\/:]/.test(name)) throw new Error("名字不能为空，不能以点开头，也不能包含 / \\ :");
 }
 /** 重名时后端返回的是英文和完整路径，换成看得懂的话。 */
-const named = <T,>(job: Promise<T>) =>
-  job.catch((e) => { throw /already exists/.test(String(e)) ? new Error("这里已经有同名的了，换一个名字") : e; });
+const named = <T,>(job: Promise<T>, taken = "这里已经有同名的了，换一个名字") =>
+  job.catch((e) => { throw /already exists/.test(String(e)) ? new Error(taken) : e; });
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -200,11 +214,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   vaultRotationBusy: false,
   runPanelOpen: false,
   toggleRunPanel: () => (get().sheet === "run" ? get().closeSheet() : get().openSheet("run")),
-  // 与电脑版的默认目录一致，两端插入的图片放在同一处。
-  imageLocation: "project",
-  imageDir: "assets/images",
-  attachmentLocation: "project",
-  attachmentDir: "assets/files",
   prompt: null,
   confirm: null,
 
@@ -213,6 +222,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   stack: [],
   sheet: null,
   target: null,
+  picked: null,
   toast: null,
   treeRev: 0,
 
@@ -272,6 +282,39 @@ export const useAppStore = create<AppState>((set, get) => ({
     await get().openBook(book);
   },
 
+  renameBook: async (book, name) => {
+    const next = name.trim();
+    checkName(next);
+    if (next === book.name) return;
+    const current = get().workspacePath === book.path;
+    if (current) {
+      if (!(await leaveNote()) || hasPendingSecretEdits()) throw new Error("当前笔记没能存盘，先处理好再改名");
+      // 解锁的密钥是按笔记本的位置记的，改名后重新解锁。
+      await useVaultStore.getState().lock();
+    }
+    // 和存盘排队，免得自动保存写回旧位置。
+    await queued(async () => {
+      const { path } = await renameBook(book.name, next);
+      openedBookRenamed(book.name, next);
+      moveFileDirs(book.name, next);
+      const books = await listBooks();
+      if (!current) return set({ books });
+      localStorage.setItem(LAST_BOOK_KEY, next);
+      const map = (p: string) => (inside(p, book.path) ? path + p.slice(book.path.length) : p);
+      const open = get().activeFilePath;
+      // 重新读一遍，后端也就知道这篇笔记在新位置用的是什么编码。
+      const note = open && { path: map(open), content: await readFile(map(open)) };
+      set((s) => ({
+        books, workspacePath: path, target: null, treeRev: s.treeRev + 1,
+        stack: s.stack.map((x) => ("path" in x ? { ...x, path: map(x.path) } : x)),
+        ...(note && loaded(note.path, note.content, s.docKey)),
+      }));
+      await useVaultStore.getState().refresh(path);
+    });
+    useChatStore.getState().bookRenamed(book.name, next);
+    get().showToast(`已改名为「${next}」`, "success");
+  },
+
   removeBook: async (book) => {
     const current = get().workspacePath === book.path;
     if (current) {
@@ -281,6 +324,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     await removeBook(book.name);
     forgetOpened(book.path);
+    moveFileDirs(book.name, null);
+    useChatStore.getState().bookRemoved(book.name);
     get().closeSheet();
     await get().reloadBooks();
     if (current) {
@@ -299,6 +344,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   push: (screen) => {
     history.pushState(null, "");
     set((s) => ({ stack: [...s.stack, screen], sheet: null, target: null }));
+  },
+  openChat: async () => {
+    if (!(await leaveNote())) return;
+    get().push({ kind: "chat" });
+    set({ activeFilePath: null, content: "", isDirty: false });
   },
   // 界面上的返回、左边缘右滑和 Android 返回键走同一条路：都由 popstate 处理。
   back: () => history.back(),
@@ -382,8 +432,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   capture: async (text, path, append) => {
-    const body = relinkCaptureImages(text.trim(), append ? dirname(path) : path);
-    if (!body) return;
+    if (!text.trim()) return;
+    const { text: body, moved } = await placeCaptureImages(text.trim(), append ? dirname(path) : path);
     if (append) {
       // 和合并排队，免得读完之后文件被换掉，又用旧内容写回去。
       await queued(async () => {
@@ -393,6 +443,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     } else {
       await writeFile(await createUnique(path, fileNameFrom(body)), `${body}\n`);
     }
+    // 笔记存好了才删，中途出错时草稿里的图还在。
+    for (const image of moved) await deletePath(image).catch(() => {});
     set((s) => ({ sheet: null, treeRev: s.treeRev + 1 }));
     get().showToast(append ? `已追加到「${title(path)}」` : `已存到「${placeName(path)}」`, "success");
   },
@@ -417,29 +469,30 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!from) return;
     if (dirname(from) === dir) return get().closeSheet();
     if (!(await get().save())) return;
-    relocate(from, await movePath(from, dir));
+    relocate(from, await named(movePath(from, dir), "那里已经有同名的了"));
     get().showToast(`已移到「${basename(dir)}」`, "success");
   },
 
   removeTarget: async () => {
     const path = targetPath();
     if (!path) return;
-    window.clearTimeout(saveTimer);
-    // 先断开编辑器，免得自动保存把删掉的文件又写回来。
-    const { activeFilePath: open, isDirty, stack } = get();
-    if (open && inside(open, path)) set({ activeFilePath: null, isDirty: false });
-    await saving;
-    try {
-      await deletePath(path);
-    } catch (e) {
-      set({ activeFilePath: open, isDirty });
-      throw e;
-    }
-    if (open && inside(open, path)) useVaultStore.getState().forgetFile(open);
-    set((s) => ({ sheet: null, target: null, treeRev: s.treeRev + 1 }));
+    const { stack } = get();
+    await deleteSafely(path);
+    set({ sheet: null, target: null });
     await leaveScreens(stack, path);
     get().showToast(`已删除「${title(path)}」`, "success");
   },
+
+  movePicked: async (dir) => {
+    // 多选的都在同一层。
+    if (get().picked?.some((path) => dirname(path) === dir)) return get().closeSheet();
+    if (!(await get().save())) return;
+    await eachPicked("移动", `已移到「${basename(dir)}」`, async (from) => {
+      relocate(from, await named(movePath(from, dir), "那里已经有同名的了"));
+    });
+  },
+
+  removePicked: () => eachPicked("删除", "已删除", deleteSafely),
 
   addFolder: async (dir, name) => {
     checkName(name.trim());
@@ -509,7 +562,7 @@ const historyDepth = (stack: Screen[]) => stack.length - (stack[0]?.kind === "di
 /** 左上角有返回箭头，而且没有被面板或弹窗盖住。 */
 export function canGoBack() {
   const { stack, sheet, confirm, prompt } = useAppStore.getState();
-  return historyDepth(stack) > 0 && !sheet && !confirm && !prompt && !useVaultStore.getState().unlockRequest;
+  return !useAppLockStore.getState().locked && historyDepth(stack) > 0 && !sheet && !confirm && !prompt && !useVaultStore.getState().unlockRequest;
 }
 
 /** 要换到另一个笔记本的首页，浏览器历史一起退回去。 */
@@ -528,6 +581,83 @@ async function leaveScreens(stack: Screen[], path: string) {
   ignorePop = true;
   history.go(at - stack.length);
   await showTop(stack.slice(0, at));
+}
+
+/** 删除文件或文件夹，不管页面停在哪里。 */
+async function deleteSafely(path: string) {
+  window.clearTimeout(saveTimer);
+  // 先断开编辑器，免得自动保存把删掉的文件又写回来。
+  const { activeFilePath: open, isDirty } = useAppStore.getState();
+  if (open && inside(open, path)) useAppStore.setState({ activeFilePath: null, isDirty: false });
+  await saving;
+  try {
+    await deletePath(path);
+  } catch (e) {
+    useAppStore.setState({ activeFilePath: open, isDirty });
+    throw e;
+  }
+  if (open && inside(open, path)) useVaultStore.getState().forgetFile(open);
+  useAppStore.setState((s) => ({ treeRev: s.treeRev + 1 }));
+}
+
+/** 逐个处理多选的那些，一个失败不影响其他的。 */
+async function eachPicked(what: string, done: string, run: (path: string) => Promise<void>) {
+  const { picked, showToast } = useAppStore.getState();
+  if (!picked?.length) return;
+  const failed: string[] = [];
+  let why = "";
+  for (const path of picked) {
+    try {
+      await run(path);
+    } catch (e) {
+      failed.push(path);
+      why ||= `「${title(path)}」没能${what}：${reason(e)}`;
+    }
+  }
+  useAppStore.setState({ sheet: null, target: null, picked: failed.length ? failed : null });
+  if (failed.length) showToast(failed.length > 1 ? `有 ${failed.length} 项没能${what}。${why}` : why, "error");
+  else showToast(`${done}，共 ${picked.length} 项`, "success");
+}
+
+/* 助手用的。用户可能已经回到笔记里，所以都和存盘排队，也不碰正在编辑的笔记。 */
+
+/** 笔记的最新内容，没存盘的先存盘。 */
+export async function readLatest(path: string): Promise<string> {
+  if (useAppStore.getState().activeFilePath === path) await useAppStore.getState().save();
+  return readFile(path);
+}
+
+/** 内容还是 before 时才换成 after；之后又改过的，不覆盖。 */
+export const editNote = (path: string, before: string, after: string) => queued(async () => {
+  const { activeFilePath, mdViewMode, isDirty } = useAppStore.getState();
+  const open = activeFilePath === path;
+  if (open && (mdViewMode !== "readonly" || isDirty)) throw new Error("这篇笔记正在编辑，先点“完成”");
+  if ((await readFile(path)) !== before) throw new Error("这篇笔记刚刚有了新的修改，没有覆盖");
+  await writeFile(path, after);
+  useAppStore.setState((s) => ({
+    treeRev: s.treeRev + 1,
+    ...(open && s.activeFilePath === path && { ...loaded(path, after, s.docKey), mdViewMode: "readonly" as const }),
+  }));
+});
+
+/** 新建一篇笔记，不打开。返回它的路径。 */
+export async function addNote(dir: string, name: string, content: string): Promise<string> {
+  checkName(name);
+  const path = await named(createFile(dir, isMarkdownFile(name) ? name : `${name}.md`));
+  if (content) await writeFile(path, content);
+  useAppStore.setState((s) => ({ treeRev: s.treeRev + 1 }));
+  return path;
+}
+
+/** 删除后留在助手页，下面停在它里面的页面去掉。 */
+export async function removeEntry(path: string) {
+  await deleteSafely(path);
+  const { stack } = useAppStore.getState();
+  const kept = stack.filter((s) => { const p = screenPath(s); return p === null || !inside(p, path); });
+  if (kept.length === stack.length) return;
+  ignorePop = true;
+  history.go(kept.length - stack.length);
+  useAppStore.setState({ stack: kept });
 }
 
 /** 和存盘排队执行，期间不会有自动保存插进来。 */
@@ -608,7 +738,12 @@ async function createUnique(dir: string, name: string): Promise<string> {
 /** 重命名或移动之后，打开着的页面跟着换成新路径。 */
 function relocate(from: string, to: string) {
   const root = useAppStore.getState().workspacePath;
-  if (root) openedMoved(root, from, to);
+  if (root) {
+    openedMoved(root, from, to);
+    useChatStore.getState().noteMoved(from.slice(root.length + 1), to.slice(root.length + 1));
+    // 分享链接继续对应这篇笔记。
+    void invoke("share_moved", { book: root, from, to }).catch((e) => useAppStore.getState().showToast(reason(e), "error"));
+  }
   const map = (p: string) => (inside(p, from) ? to + p.slice(from.length) : p);
   useAppStore.setState((s) => {
     const activeFilePath = s.activeFilePath && map(s.activeFilePath);
@@ -632,6 +767,7 @@ async function onBack() {
   if (ignorePop) return void (ignorePop = false);
   const s = useAppStore.getState();
   const stay = () => history.pushState(null, "");
+  if (useAppLockStore.getState().locked) return stay();
   const vault = useVaultStore.getState();
   if (vault.unlockRequest) {
     stay();
@@ -642,6 +778,7 @@ async function onBack() {
   if (s.confirm) return stay(), useAppStore.setState({ confirm: null });
   if (s.prompt) return stay(), s.closePrompt();
   if (s.sheet) return stay(), s.closeSheet();
+  if (s.picked) return stay(), useAppStore.setState({ picked: null });
   const top = s.stack[s.stack.length - 1];
   if (top?.kind === "note" && s.mdViewMode !== "readonly") return stay(), void s.setMode("readonly");
   if (historyDepth(s.stack) < 1) return;

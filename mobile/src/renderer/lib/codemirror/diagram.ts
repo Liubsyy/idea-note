@@ -29,6 +29,7 @@ import {
   untrackBlockHeight,
 } from "./blockHeight";
 import { sanitizeHtml } from "./inlineHtml";
+import { holdPress } from "./press";
 
 const svgCache = new Map<string, string>();
 let idCounter = 0;
@@ -182,11 +183,7 @@ function createMermaidControls(svgHost: HTMLElement) {
   const controls = document.createElement("div");
   controls.className = "cm-md-mermaid-controls";
   localizeElement(controls, "ariaLabel", () => tr("Mermaid 图表视图控制"));
-  for (const type of ["pointerdown", "mousedown", "mouseup", "dblclick", "touchstart"] as const)
-    controls.addEventListener(type, (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-    });
+  holdPress(controls, "mouseup", "dblclick");
 
   controls.append(
     document.createElement("span"),

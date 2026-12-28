@@ -115,8 +115,7 @@ export async function flushSecretEdits(
   if (dirty.length === 0) return none;
 
   const secrets = scanSecrets(view.state.doc);
-  const pending: { key: string; blockId: string; plaintext: string; block: SecretInfo }[] =
-    [];
+  const pending: { key: string; blockId: string; plaintext: string; body: string }[] = [];
 
   for (const [key, entry] of dirty) {
     const blockId = key.slice(prefix.length);
@@ -124,7 +123,7 @@ export async function flushSecretEdits(
     // The secret is gone (the user deleted it) — drop the edit rather than
     // resurrecting text they removed.
     if (!block?.meta) continue;
-    pending.push({ key, blockId, plaintext: entry.draft, block });
+    pending.push({ key, blockId, plaintext: entry.draft, body: entry.body });
   }
   if (pending.length === 0) return none;
 
@@ -150,10 +149,16 @@ export async function flushSecretEdits(
 
   const byId = new Map(encrypted.map((e) => [e.blockId, e]));
   const changes: { from: number; to: number; insert: string }[] = [];
-  const rewritten: { key: string; body: string; draft: string }[] = [];
-  for (const { key, blockId, plaintext, block } of pending) {
+  const rewritten: { key: string; body: string; saved: string; draft: string }[] = [];
+  // 加密时文档可能已经变了：点“完成”时，失去焦点和切换阅读会各写回一次。所以按现在的
+  // 内容重新找位置，别处已经写回的跳过；加密期间新打的字留作下一次的改动。
+  const current = scanSecrets(view.state.doc);
+  for (const { key, blockId, plaintext, body } of pending) {
     const result = byId.get(blockId);
-    if (!result || !block.meta) continue;
+    const entry = useVaultStore.getState().entries[key];
+    if (!result || !entry || !sameBody(entry.body, body)) continue;
+    const block = findSecret(current, blockId, body);
+    if (!block?.meta) continue;
     changes.push({
       from: block.from,
       to: block.to,
@@ -163,7 +168,7 @@ export async function flushSecretEdits(
         result.body,
       ),
     });
-    rewritten.push({ key, body: result.body, draft: plaintext });
+    rewritten.push({ key, body: result.body, saved: plaintext, draft: entry.draft });
   }
   if (changes.length === 0) return none;
 
@@ -175,8 +180,8 @@ export async function flushSecretEdits(
   view.dispatch({ changes });
 
   const { remember } = useVaultStore.getState();
-  for (const { key, body, draft } of rewritten) {
-    remember(key, { body, saved: draft, draft });
+  for (const { key, ...entry } of rewritten) {
+    remember(key, entry);
   }
 
   if (focusedKey && focusedAt) {

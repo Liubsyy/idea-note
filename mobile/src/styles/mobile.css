@@ -23,7 +23,11 @@
 }
 
 body { background: var(--ground); position: fixed; inset: 0; overscroll-behavior: none; }
-button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+/* 界面上的字不用选，长按时系统也就不弹菜单。只有正文、输入框和要复制走的内容能选，
+   菜单里也只留剪切、复制、粘贴（src-tauri/src/edit_menu.rs）。 */
+body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.cm-host .cm-content, input, textarea { user-select: text; -webkit-user-select: text; }
+button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .app {
@@ -102,6 +106,14 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .row:active, .card-row:active, .item:active, .outline-row:active, .book:active { background: var(--hover); }
 .row > svg { flex: none; }
 .row-main { flex: 1; min-width: 0; }
+/* 多选。顶栏盖住原来的标题，列表不会跳动。 */
+.pick-bar { position: absolute; top: 0; left: 0; right: 0; z-index: 6; height: calc(48px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 8px 0; display: flex; align-items: center; background: var(--ground); border-bottom: 1px solid var(--border); }
+.pick-bar.tall { height: calc(64px + env(safe-area-inset-top)); }
+.pick-bar button { flex: none; min-width: 72px; height: 44px; padding: 0 12px; font-size: 17px; color: var(--accent); }
+.pick-bar .one { text-align: center; font-size: 17px; font-weight: 600; }
+.picking .recents { opacity: 0.4; pointer-events: none; }
+.pick-dot { flex: none; width: 24px; height: 24px; border: 1.5px solid var(--text-muted); border-radius: 12px; display: grid; place-items: center; color: #fff; }
+.pick-dot.on { border-color: var(--fill); background: var(--fill); }
 .row-name { font-size: 17px; line-height: 1.4; }
 .row-sub { display: flex; align-items: center; gap: 12px; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
 .row-lock { flex: none; display: flex; align-items: center; gap: 4px; }
@@ -211,6 +223,8 @@ button.group-row:active { background: var(--hover); }
 .fab { flex: none; width: 52px; display: grid; place-items: center; background: var(--fill); color: #fff; }
 .dock-group { flex: 1; padding: 0 6px; display: flex; }
 .dock-group button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 11.5px; line-height: 1.3; color: var(--text); }
+.dock-group button.c-bad { color: var(--bad); }
+.dock-group button:disabled { opacity: 0.38; }
 
 .image-view { flex: 1; min-height: 0; padding: 16px; display: grid; place-items: center; overflow: auto; }
 .image-view img { max-width: 100%; max-height: 100%; }
@@ -228,6 +242,7 @@ button.group-row:active { background: var(--hover); }
 .primary.bad { background: #c0262d; }
 .primary:disabled, .primary[aria-disabled="true"] { opacity: 0.45; }
 .plain { width: 100%; height: 50px; color: var(--text-soft); }
+.plain.c-bad { color: var(--bad); }
 
 /* 左边缘右滑返回时跟出来的箭头。--pull 从 0 到 1，1 表示松手就返回。 */
 .edge-back {
@@ -247,6 +262,10 @@ button.group-row:active { background: var(--hover); }
 }
 @keyframes sheet-up { from { transform: translateY(40px); } }
 @media (prefers-reduced-motion: reduce) { .sheet, .spin { animation: none; } }
+/* 长按弹出的菜单，在屏幕中间。 */
+.sheet.middle { left: 50%; right: auto; top: 50%; bottom: auto; width: min(300px, calc(100% - 48px)); max-height: 80%; padding: 14px 0 8px; border-radius: 20px; transform: translate(-50%, -50%); animation-name: sheet-pop; }
+.sheet.middle .grip { display: none; }
+@keyframes sheet-pop { from { opacity: 0; transform: translate(-50%, -50%) scale(0.95); } }
 .grip { flex: none; width: 36px; height: 5px; margin: 10px auto 8px; border-radius: 3px; background: var(--off); }
 .sheet h2 { flex: none; margin: 6px 24px 8px; font-size: 20px; line-height: 1.4; font-weight: 700; }
 .sheet-head { flex: none; padding: 4px 24px 10px; }
@@ -295,6 +314,13 @@ button.group-row:active { background: var(--hover); }
 .vault-ack input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; }
 .app input::placeholder, .app textarea::placeholder { color: var(--text-muted); opacity: 1; }
 
+/* 打开应用时的锁屏，盖住 .app 里的一切。 */
+.lock-screen { position: fixed; inset: 0; z-index: 100; padding: env(safe-area-inset-top) 24px calc(40px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; background: var(--ground); color: var(--text); }
+.lock-text { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
+.lock-text h1 { font-size: 22px; line-height: 1.3; font-weight: 600; }
+.lock-text p { font-size: 15px; line-height: 1.6; color: var(--bad); }
+.lock-screen .primary { display: flex; align-items: center; justify-content: center; gap: 8px; }
+
 .toast { position: absolute; left: 20px; right: 20px; top: calc(8px + env(safe-area-inset-top)); z-index: 80; display: flex; justify-content: center; pointer-events: none; }
 .toast span { max-width: 100%; padding: 11px 20px; border-radius: 24px; background: var(--text); color: var(--bg); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
 .toast span.error { background: #a3222a; color: #fff; }
@@ -327,9 +353,16 @@ button.group-row:active { background: var(--hover); }
 /* -------------------------- 编辑器在窄屏、触屏上的调整 ------------------------- */
 .editor-host { flex: 1; min-height: 0; position: relative; }
 .editor-host .cm-host { height: 100%; }
-/* 宽表格、长公式在自己的框里横向滚动，不把正文撑宽。 */
-.app .cm-host .cm-content { box-sizing: border-box; min-width: 0; max-width: 100%; padding: 12px 20px 40vh; overflow-wrap: anywhere; }
-.app .cm-host .cm-scroller { overflow-x: hidden; overscroll-behavior: contain; }
+/* 宽表格、长公式在自己的框里横向滚动，不把正文撑宽。
+   只管最外层：加密块、加密行里还有一层编辑器，套上底部的 40vh 会多出一大片空白。 */
+.app .cm-host > .cm-editor > .cm-scroller > .cm-content { box-sizing: border-box; min-width: 0; max-width: 100%; padding: 12px 20px 40vh; overflow-wrap: anywhere; }
+.app .cm-host > .cm-editor > .cm-scroller { overflow-x: hidden; overscroll-behavior: contain; }
+/* 阅读时加密行里是普通文字，要跟着正文折行，不能是行内块（原因见 secretBlock.ts 的 SecretChip）。 */
+.app .cm-md-secret-chip.is-plain { display: inline; }
+.app .cm-md-secret-chip.is-plain .cm-md-secret-chip-lock { margin-right: 0.3em; cursor: pointer; }
+.app .cm-md-secret-chip.is-plain .cm-md-secret-chip-lock::after { content: "\2060"; }
+/* 附件卡片也是行内块，名字折行后长按选中同样会卡死。它是点开用的，不让选。 */
+.app .cm-md-resource-file { user-select: none; -webkit-user-select: none; }
 /* iOS 会在聚焦小于 16px 的输入框时放大整个页面。 */
 .app input:not([type="checkbox"]), .app textarea:not(.cm-md-cell-input), .app select { font-size: 16px; }
 
@@ -344,7 +377,7 @@ button.group-row:active { background: var(--hover); }
 .app .is-reading .cm-md-table-block { padding-top: 0.6em; }
 .app .cm-md-table-source svg, .app .cm-md-details-source svg, .app .cm-md-resource-source svg { width: 16px; height: 16px; }
 
-.app .cm-md-mermaid-controls { grid-template-columns: repeat(3, 34px); grid-auto-rows: 34px; opacity: 0.92; }
+.app .cm-md-mermaid-controls { grid-template-columns: repeat(3, 34px); grid-auto-rows: 34px; opacity: 0.92; touch-action: manipulation; }
 .app .cm-md-mermaid-control-btn { width: 34px; height: 34px; }
 .app .cm-md-mermaid-control-btn svg { width: 17px; height: 17px; }
 
@@ -462,3 +495,79 @@ button.group-row:active { background: var(--hover); }
 .app .name-field input { flex: 1; min-width: 0; height: 48px; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); }
 .new-entry .chips button { padding: 0 14px; }
 .new-foot { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+
+.vault-bio { display: flex; align-items: center; justify-content: center; gap: 10px; }
+
+/* 分享 */
+.share-sheet { overflow-y: auto; }
+.share-link { min-height: 60px; padding: 8px 6px 8px 16px; display: flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-elev); font-size: 14px; }
+.share-copy { flex: none; height: 44px; padding: 0 12px; display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; color: var(--accent); }
+.share-secret { padding: 12px 14px; display: flex; gap: 10px; border-radius: 13px; background: var(--warn-bg); font-size: 14px; line-height: 1.6; color: var(--warn); }
+.share-secret svg { flex: none; margin-top: 3px; }
+.share-days { min-height: 44px; display: flex; align-items: center; }
+.share-summary { font-size: 13px; line-height: 1.65; color: var(--text-muted); }
+.share-summary summary { min-height: 32px; list-style: none; color: var(--text-soft); }
+.share-summary summary::-webkit-details-marker { display: none; }
+.share-summary summary svg { display: inline; margin-left: 4px; vertical-align: -3px; transition: transform 0.15s; }
+.share-summary[open] summary svg { transform: rotate(180deg); }
+.share-summary p { margin-bottom: 4px; }
+.share-check { align-items: flex-start; line-height: 1.55; font-size: 14px; overflow-wrap: anywhere; }
+.share-check span { min-width: 0; }
+.share-error { margin-top: 10px; }
+.share-row { padding: 12px 16px 2px; }
+.share-row + .share-row { border-top: 1px solid var(--border); }
+.share-name { font-size: 16px; font-weight: 600; }
+.share-acts { margin: 0 -8px; display: flex; font-size: 15px; color: var(--accent); }
+.share-acts button { height: 44px; padding: 0 8px; }
+.share-acts button:last-child { margin-left: auto; }
+
+/* 笔记助手 */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.chat-list { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 20px 20px; display: flex; flex-direction: column; gap: 14px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.chat-list > * { flex: none; }
+.chat-start { margin: auto 12px; display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; line-height: 1.7; color: var(--text-soft); }
+.chat-ideas { margin-top: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.chat-ideas button { min-height: 44px; padding: 10px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg); text-align: left; font-size: 15px; line-height: 1.5; color: var(--text-soft); }
+.chat-ideas button:active { background: var(--hover); }
+.chat-me { align-self: flex-end; max-width: 86%; padding: 10px 15px; border-radius: 18px 18px 5px 18px; background: var(--active); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.chat-text { max-width: 100%; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.app .chat-text .ai-prose { font-size: 16px; line-height: 1.7; }
+.app .chat-text .ai-codeblock-head button { min-height: 36px; padding: 0 8px; }
+.chat-wait { height: 24px; display: flex; align-items: center; gap: 5px; }
+.chat-tool { font-size: 14px; color: var(--text-muted); }
+.chat-tool button { max-width: 100%; min-height: 36px; display: flex; align-items: center; gap: 8px; text-align: left; }
+.chat-tool button:not(:disabled) { color: var(--accent); }
+.chat-tool svg { flex: none; }
+.chat-tool p { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.chat-tool.failed button { color: var(--warn); }
+.chat-card { border: 1px solid var(--card-border); border-radius: 16px; background: var(--bg); overflow: hidden; }
+.chat-card-head { min-height: 46px; padding: 0 14px; display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 600; }
+.chat-card-head > svg { flex: none; color: var(--note-icon); }
+.chat-card-note { padding: 0 14px 12px; font-size: 14px; line-height: 1.6; color: var(--text-soft); overflow-wrap: anywhere; }
+.chat-diff { max-height: 44vh; padding: 6px 0; overflow-y: auto; border-top: 1px solid var(--border); font-size: 14px; line-height: 1.6; }
+.chat-diff p { padding: 1px 14px 1px 11px; border-left: 3px solid transparent; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-diff .add { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 11%, transparent); }
+.chat-diff .del { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 9%, transparent); color: var(--text-soft); text-decoration: line-through; }
+.chat-ask { padding: 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; border-top: 1px solid var(--border); }
+.chat-ask button { height: 46px; border-radius: 12px; background: var(--bg-elev); }
+.chat-ask button.go { background: var(--fill); color: #fff; font-weight: 600; }
+.chat-ask button.bad { background: #c0262d; color: #fff; font-weight: 600; }
+.chat-done { display: flex; border-top: 1px solid var(--border); }
+.chat-done button { flex: 1; height: 46px; display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 15px; color: var(--accent); }
+.chat-error { padding: 12px 14px; border-radius: 14px; background: var(--warn-bg); font-size: 14px; line-height: 1.6; color: var(--warn); }
+.chat-error p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-error button { min-width: 44px; height: 44px; margin-bottom: -10px; font-weight: 600; }
+.composer { flex: none; padding: 6px 14px max(6px, calc(env(safe-area-inset-bottom) - 14px)); }
+.keyboard-open .composer { padding-bottom: 0; }
+.composer-box { border-radius: 24px; background: var(--dock); box-shadow: 0 1px 2px var(--shadow), 0 6px 24px var(--shadow); padding: 4px; }
+.composer-note { height: 40px; padding-left: 12px; display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text-soft); }
+.composer-row { display: flex; align-items: flex-end; }
+.app .composer textarea { flex: 1; min-width: 0; min-height: 44px; padding: 10px 6px 10px 12px; border: 0; outline: 0; resize: none; background: none; color: var(--text); line-height: 24px; }
+.composer-send { flex: none; width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; background: var(--fill); color: #fff; }
+.composer-send:disabled { background: var(--off); color: var(--text-muted); }
+.composer-foot { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--text-soft); }
+.composer-foot button { height: 40px; padding: 0 12px; }
+.composer-foot button:first-child { flex: none; }
+.app .field.model-ids { padding: 12px 16px; line-height: 1.5; resize: none; }
+.model-found { max-height: 220px; overflow-y: auto; }
+.model-found button { overflow-wrap: anywhere; text-align: left; }

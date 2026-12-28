@@ -132,7 +132,7 @@
     else if (value instanceof Set) for (const v of value) output.push(child(v));
     for (const key of keys) {
       const own = Object.getOwnPropertyDescriptor(value, key);
-      const label = typeof key === "symbol" ? String(key) : /^[a-zA-Z_][a-zA-Z_0-9]*$/.test(key) ? key : quote(key);
+      const label = typeof key === "symbol" ? `[${String(key)}]` : /^[a-zA-Z_][a-zA-Z_0-9]*$/.test(key) ? key : quote(key);
       output.push(`${label}: ${own.get ? (own.set ? "[Getter/Setter]" : "[Getter]") : own.set ? "[Setter]" : child(own.value)}`);
     }
     ctx.seen.pop();

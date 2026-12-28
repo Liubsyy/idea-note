@@ -75,6 +75,8 @@ export interface VaultStatus {
   initialized: boolean;
   locked: boolean;
   activeKeyId: string;
+  /** 手机版：主密钥的标识。编号在每个笔记本里都从 k1 开始，区分不了。 */
+  keyMark: string | null;
   slots: SlotInfo[];
   /** -1 = drop the key as soon as the work needing it is done, 0 = never,
    *  >0 = minutes from successful unlock. */
