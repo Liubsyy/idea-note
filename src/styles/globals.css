@@ -542,3 +542,19 @@ body {
   font-size: 20px;
   font-weight: 700;
 }
+
+.cloud-clip.clip-desktop { flex: 1; overflow-y: auto; }
+.clip-desktop [data-clip-title] {
+  padding-right: 32px;
+  justify-content: space-between;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.clip-desktop [data-clip-title] b::before {
+  content: "⠿";
+  margin-right: 6px;
+  color: var(--text-muted);
+}
+.clip-dragging, .clip-dragging [data-clip-title] { cursor: grabbing; }
+.cloud-clip.clip-desktop .clip-list { overflow-y: auto; flex: 1 0 90px; }

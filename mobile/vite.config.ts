@@ -19,6 +19,7 @@ const dropKatexLegacyFonts = {
 export default defineConfig({
   plugins: [react(), dropKatexLegacyFonts],
   resolve: {
+    dedupe: ["react", "react-dom", "lucide-react"],
     alias: {
       // 原因见 src/lib/elk-stub.ts。
       "elkjs/lib/elk.bundled.js": fileURLToPath(new URL("./src/lib/elk-stub.ts", import.meta.url)),
@@ -31,6 +32,7 @@ export default defineConfig({
   },
   clearScreen: false,
   server: {
+    fs: { allow: [".", "../share-service/clipboard"] },
     // 电脑版用 1420，两边可以同时调试。
     port: 1450,
     strictPort: true,

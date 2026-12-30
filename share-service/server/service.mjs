@@ -121,6 +121,61 @@ export function createService({ db, objects, adminPassword, allowedOrigins = [],
     return stage;
   }
 
+  const clipCutoff = () => Date.now() - 7 * 86400000;
+  async function clipboard(request, owner, item, admin = false) {
+    const { method } = request;
+    const cutoff = clipCutoff();
+    if (method === 'GET' && !item) {
+      const rows = await db.all('SELECT id,created FROM clips WHERE owner=? AND created>? ORDER BY created DESC,id DESC',[owner,cutoff]);
+      const version = await digest(rows.map(r => r.id).join(','));
+      if (new URL(request.url).searchParams.get('version') === version) return json({version});
+      const items = await db.all('SELECT id,content,name,device,bytes,created FROM clips WHERE owner=? AND created>? ORDER BY created DESC,id DESC',[owner,cutoff]);
+      return json({version:await digest(items.map(r => r.id).join(',')),items});
+    }
+    if (item && (method === 'GET' || method === 'DELETE')) {
+      const row = await db.get('SELECT object_key FROM clips WHERE owner=? AND id=? AND created>?',[owner,item,cutoff]);
+      demand(row,404,'Record unavailable');
+      if (method === 'DELETE') {
+        const result = await db.run('DELETE FROM clips WHERE owner=? AND id=?',[owner,item]);
+        demand(result.changes,404,'Record unavailable');
+        if (admin) await log('admin','clipboard.delete',owner+'/'+item);
+        if (row.object_key) await objects.delete(row.object_key);
+        return json({ok:true});
+      }
+      demand(row.object_key,404,'No attachment');
+      const bytes = await objects.get(row.object_key);
+      demand(bytes,404,'Attachment unavailable');
+      return json({data:new TextDecoder().decode(bytes)});
+    }
+    demand(!admin && !item && method === 'POST',405,'Method not allowed');
+    const config = await settings();
+    const {content='',name='',device,data=''} = await body(request,8*MiB) || {};
+    demand(typeof content==='string' && typeof name==='string' && typeof data==='string' &&
+      ['desktop','mobile'].includes(device) && (content.trim() || data) && !!name===!!data &&
+      name.length<=180 && !/[\\/:\x00-\x1f]/.test(name) && !name.startsWith('.'),400,'Invalid clipboard record');
+    const textSize = encoder.encode(content).length;
+    demand(textSize<=16384,413,'Text exceeds 16 KiB');
+    let size = 0;
+    if (data) {
+      try { size = atob(data).length; } catch { throw new Fault(400,'Invalid attachment'); }
+      demand(size && data.length===4*Math.ceil(size/3),400,'Invalid attachment');
+      demand(size<=Math.min(config.maxAssetBytes,5*MiB),413,'Attachment too large');
+    }
+    const uid = id(), key = data ? 'assets/'+uid : null;
+    if (key) await objects.put(key,encoder.encode(data));
+    try {
+      const result = await db.run(`INSERT INTO clips(id,owner,content,name,device,bytes,object_key,created)
+        SELECT ?,?,?,?,?,?,?,? FROM publishers WHERE id=? AND enabled=1
+        AND (SELECT count(*) FROM clips WHERE owner=? AND created>?)<100
+        AND (SELECT coalesce(sum(bytes),0) FROM clips WHERE owner=? AND created>?)+?<=min(max_bytes,?)`,
+        [uid,owner,content,name,device,size+textSize,key,Date.now(),owner,owner,cutoff,owner,cutoff,size+textSize,100*MiB]);
+      demand(result.changes,409,'Clipboard full');
+    } catch (error) {
+      if (key) await objects.delete(key);
+      throw error;
+    }
+    return json({id:uid},201);
+  }
   async function route(request) {
     const url = new URL(request.url), path = url.pathname, method = request.method;
     if (path === '/api/v1/health' && method === 'GET') return json({ service: 'idea-note-share', apiVersion: 1 });
@@ -146,7 +201,9 @@ export function createService({ db, objects, adminPassword, allowedOrigins = [],
     if (path.startsWith('/api/v1/admin/')) {
       const token = await administrator(request);
       const sub = path.slice('/api/v1/admin/'.length);
-      if (sub === 'logout' && method === 'POST') {
+      const clips = /^clipboard[/]([a-f0-9]{32})(?:[/]([a-f0-9]{32}))?$/.exec(sub);
+      if (clips) return clipboard(request,clips[1],clips[2],true);
+      if (sub === 'logout'  && method === 'POST') {
         await db.run('DELETE FROM sessions WHERE token_hash=?', [await digest(token)]);
         return json({ ok: true }, 200, { 'Set-Cookie': 'idea_share_admin=; Path=/api/v1/admin; HttpOnly; SameSite=Strict; Max-Age=0' });
       }
@@ -288,6 +345,8 @@ export function createService({ db, objects, adminPassword, allowedOrigins = [],
     if (path.startsWith('/api/v1/public/')) throw new Fault(404, 'Share unavailable');
     if (path.startsWith('/api/v1/')) {
       const owner = await publisher(request);
+      const clips = /^[/]api[/]v1[/]clipboard(?:[/]([a-f0-9]{32}))?$/.exec(path);
+      if (clips) return clipboard(request,owner.id,clips[1]);
       if (path === '/api/v1/me' && method === 'GET') return json({ ...publicPublisher(owner), settings: await settings() });
       const ownedDocument = /^\/api\/v1\/shares\/([a-f0-9]{32})\/document$/.exec(path);
       if (ownedDocument && method === 'GET') {
@@ -400,8 +459,9 @@ export function createService({ db, objects, adminPassword, allowedOrigins = [],
       await remove([...(await db.all('SELECT object_key FROM assets WHERE stage_id=?', [stage.id])).map(a=>a.object_key), `documents/${stage.id}`]);
       await db.batch([['DELETE FROM assets WHERE stage_id=?', [stage.id]], ['DELETE FROM stages WHERE id=?', [stage.id]]]);
     }
+    await db.run('DELETE FROM clips WHERE created<=?', [clipCutoff()]);
     // Also collect objects left by interrupted writes before their SQL insert.
-    const known = new Set((await db.all('SELECT object_key AS key FROM assets UNION SELECT doc_key AS key FROM shares')).map(r => r.key));
+    const known = new Set((await db.all('SELECT object_key AS key FROM assets UNION SELECT doc_key AS key FROM shares UNION SELECT object_key AS key FROM clips WHERE object_key IS NOT NULL')).map(r => r.key));
     if (remaining > 0) await remove((await objects.list()).filter(object=>object.uploaded<cutoff&&!known.has(object.key)).map(object=>object.key));
     for (const job of await db.all('SELECT token FROM restore_jobs WHERE created_at<?', [cutoff])) {
       await remove((await db.all('SELECT object_key FROM restore_objects WHERE job=?', [job.token])).map(row => `restore/${job.token}/${row.object_key}`));

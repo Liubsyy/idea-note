@@ -4,6 +4,7 @@ import { VaultModal } from "./components/VaultModal";
 import { LockScreen } from "./components/shell/LockScreen";
 import { EdgeBack } from "./components/shell/EdgeBack";
 import { Sheets } from "./components/shell/Sheets";
+import { ClipboardScreen } from "./screens/ClipboardScreen";
 import { DirScreen } from "./screens/DirScreen";
 import { AccountScreen } from "./screens/AccountScreen";
 import { ChatScreen } from "./screens/ChatScreen";
@@ -38,6 +39,7 @@ export default function App() {
       {top?.kind === "search" && <SearchScreen />}
       {top?.kind === "sync" && <SyncScreen />}
       {top?.kind === "settings" && <SettingsScreen />}
+      {top?.kind === "clipboard" && <ClipboardScreen path={top.path} />}
       {top?.kind === "shares" && <SharesScreen />}
       {top?.kind === "chat" && <ChatScreen />}
       {top?.kind === "models" && <ModelsScreen />}

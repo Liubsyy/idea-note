@@ -1,0 +1,26 @@
+.cloud-clip{padding:10px;display:flex;flex-direction:column;gap:9px;font-size:14px;line-height:1.5;color:var(--text);overflow-wrap:anywhere;min-height:0}
+.cloud-clip.clip-mobile{flex:1;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+.cloud-clip.clip-mobile [data-clip-title] > b{font-size:20px;line-height:1.25}
+.cloud-clip.clip-mobile .clip-list{overflow:auto;flex:1}
+.cloud-clip.clip-mobile .clip-row{font-size:16px}
+.cloud-clip .clip-actions{display:flex;align-items:center;gap:3px;flex-wrap:wrap}
+.cloud-clip .clip-actions b,.cloud-clip .clip-actions button[aria-label="删除记录"]{margin-right:auto}
+.cloud-clip .clip-actions button[aria-label="删除记录"],.cloud-clip .clip-send{margin-left:auto;margin-right:0}
+.cloud-clip button{display:inline-flex;align-items:center;gap:4px;justify-content:center;border:0;border-radius:7px;padding:6px;font-size:13px;color:var(--text);background:transparent;cursor:pointer}
+.cloud-clip.clip-mobile button{min-height:42px;min-width:42px}
+.cloud-clip button:is(:hover,[aria-pressed=true]){background:var(--bg-elev);color:var(--accent)}
+.cloud-clip button:disabled{opacity:.5}
+.cloud-clip .clip-send{background:var(--accent);color:white;padding:6px 12px}
+.cloud-clip .clip-compose{border:1px solid var(--border);border-radius:10px;background:var(--bg);padding:6px}
+.cloud-clip textarea{width:100%;background:transparent;color:inherit;border:none;resize:vertical;font:inherit;min-height:55px;user-select:text}
+.cloud-clip.clip-mobile textarea{font-size:16px}
+.cloud-clip small{color:var(--text-muted);font-size:12px}
+.cloud-clip small:empty{display:none}
+.cloud-clip .clip-row{padding:10px 0;border-top:1px solid var(--border)}
+.cloud-clip .clip-row img{max-width:100%;max-height:260px;object-fit:contain}
+.cloud-clip .clip-content{white-space:pre-wrap;user-select:text;-webkit-user-select:text;max-height:200px;overflow:auto}
+.cloud-clip button.clip-danger{color:var(--danger, #cf4545)}
+.cloud-clip .clip-confirm{padding:10px;background:var(--bg-elev);border:1px solid var(--border);border-radius:10px;font-size:13px}
+.cloud-clip .clip-confirm p{margin:5px 0}
+.cloud-clip .clip-confirm .clip-actions{justify-content:flex-end}
+.cloud-clip.clip-mobile:has(.clip-confirm){overflow-y:auto}

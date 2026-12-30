@@ -110,3 +110,12 @@ During the 24-hour grace period an administrator can restore a revoked share wit
 The dashboard uses `/admin/backup/manifest` followed by one `/admin/backup/objects/:storageKey` request per object, then creates the same stored ZIP format in the browser. This avoids the [Workers Free external-request limit](https://developers.cloudflare.com/workers/platform/limits/#subrequests) when B2 holds more than 50 objects. The legacy single-request `/admin/backup` remains available for Node and small Worker exports; it is subject to platform subrequest limits. Missing snapshot resources fail the export rather than producing a complete-looking archive; restart it if publication or cleanup changed resources during export.
 
 Archives use `manifest.json` with `{format:"idea-note-share-backup",version:1,tables}` and `objects/assets/:id`, `objects/documents/:id`. Exports use uncompressed ZIP entries for bounded-memory streaming. The browser uses per-object restore; the compatibility ZIP endpoint is also subject to your hosting provider's request-size limit. Only empty-instance restore is supported; credentials and sessions are never imported.
+
+## Private clipboard
+
+Use publisher Bearer authentication for every clipboard operation. There is no anonymous URL. Temporary records expire after seven days and are excluded from backup archives.
+
+- GET `/clipboard` returns `{version,items}` newest first. Each item contains id, content, name, bytes, device and created (Unix milliseconds). Pass `?version=...` to omit items when unchanged.
+- POST `/clipboard` accepts JSON `{device:"desktop"|"mobile",content?,name?,data?}`. Include both name and base64 data for one attachment. Returns `{id}` with status 201. Maximum text size is 16 KiB and maximum decoded attachment size is 5 MiB or the configured asset limit, whichever is smaller. The separate clipboard allowance is 100 records and the smaller of 100 MiB or publisher maxBytes. A full clipboard returns 409.
+- GET `/clipboard/:id` returns attachment JSON `{data}`. DELETE on the same path removes the entire record.
+- Administrators use the session-protected GET routes `/admin/clipboard/:publisherId` and `/admin/clipboard/:publisherId/:id`. DELETE on the item route requires the administrator session, a matching Origin and X-Share-CSRF: 1. Each deletion logs the publisher and record IDs. Administrators cannot post records.

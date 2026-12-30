@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Bot, Check, ChevronDown, ChevronRight, File, FileText, Folder, FolderInput, GitBranch, Image, Lock, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2 } from "lucide-react";
+import { Bot, Check, ChevronDown, ChevronRight, File, FileText, Folder, FolderInput, GitBranch, Image, Lock, Plus, RefreshCw, Search, Settings, ClipboardList, Smartphone, Trash2 } from "lucide-react";
 import { BookBadge } from "../components/shell/BookBadge";
 import { TopBar } from "../components/shell/TopBar";
 import { basename, bookOverview, browse, dirname, isImageFile, isMarkdownFile, type Entry, type Overview } from "../lib/fs";
@@ -210,7 +210,7 @@ export function DirScreen({ path, home }: { path: string; home: boolean }) {
                 </button>
               </div>
               <button className="tap c-soft" aria-label="笔记助手" onClick={() => openChat(null)}><Bot size={23} strokeWidth={1.9} /></button>
-              <button className="tap c-soft" aria-label="分享这个笔记本" onClick={() => openSheet("share", { path, isDir: true })}><Share2 size={21} strokeWidth={1.9} /></button>
+              <button className="tap c-soft" aria-label="云剪贴板" onClick={() => push({ kind: "clipboard", path })}><ClipboardList size={21} strokeWidth={1.9} /></button>
               <button className="tap c-soft" aria-label="设置" onClick={() => push({ kind: "settings" })}><Settings size={22} strokeWidth={1.9} /></button>
             </div>
             {entries && recent.length > 0 && <RecentNotes notes={recent} />}
@@ -219,7 +219,7 @@ export function DirScreen({ path, home }: { path: string; home: boolean }) {
           <>
             <TopBar>
               <button className="tap c-soft" aria-label="笔记助手" onClick={() => openChat(null)}><Bot size={23} strokeWidth={1.9} /></button>
-              <button className="tap c-soft" aria-label="分享这个文件夹" onClick={() => openSheet("share", { path, isDir: true })}><Share2 size={21} strokeWidth={1.9} /></button>
+              <button className="tap c-soft" aria-label="云剪贴板" onClick={() => push({ kind: "clipboard", path })}><ClipboardList size={21} strokeWidth={1.9} /></button>
               <button className="tap c-soft" aria-label="设置" onClick={() => push({ kind: "settings" })}><Settings size={22} strokeWidth={1.9} /></button>
             </TopBar>
             <Crumbs path={path} root={workspacePath} />

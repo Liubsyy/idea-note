@@ -23,6 +23,7 @@ const dependencies={
   'react-dom/client':{createRoot:()=>({render:element=>{initial=element;}})},
   'qrcode.react':{QRCodeSVG:props=>{qrValues.push(props.value);return jsx.jsx(QRCodeSVG,props);}},
   '../renderer/i18n/core':{tr:s=>s},'./FolderBrowser':{SharedViewer:()=>null},
+  '../clipboard/Clipboard':{Clipboard:()=>null},
   './restore':{restoreArchive:async()=>{}},'./backup':{downloadBackup:async()=>{}},'./style.css':{},
 };
 function load(path){

@@ -46,6 +46,7 @@ export async function nodeService({ dataDir, password, distDir, origins = [], st
   sqlite.exec(await readFile(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8'));
   // SQLite has no ADD COLUMN IF NOT EXISTS, so check before applying.
   if (!sqlite.prepare("SELECT 1 FROM pragma_table_info('shares') WHERE name='kind'").get()) sqlite.exec(await readFile(new URL('../migrations/0002_share_kind.sql', import.meta.url), 'utf8'));
+  sqlite.exec(await readFile(new URL("../migrations/0003_clipboard.sql", import.meta.url), "utf8"));
   const mime = { '.html':'text/html; charset=utf-8', '.js':'text/javascript', '.css':'text/css', '.woff2':'font/woff2', '.svg':'image/svg+xml', '.png':'image/png' };
   const service = createService({ db: sqliteDatabase(sqlite), objects: remoteObjects || await fileObjects(join(dataDir, 'objects')), adminPassword: password, allowedOrigins: origins,
     staticFetch: async request => {

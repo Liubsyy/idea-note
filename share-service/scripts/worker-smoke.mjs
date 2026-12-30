@@ -7,7 +7,7 @@ const backend=fakeB2();
 const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script,compatibilityDate:'2026-10-21',d1Databases:['DB'],bindings:{ADMIN_PASSWORD:'bundled-worker-admin-password',...backend.config},outboundService:async request=>backend.fetch(new Request(request.url,{method:request.method,headers:request.headers,body:['GET','HEAD'].includes(request.method)?undefined:await request.arrayBuffer()}))}));
 try{
  const db=await mf.getD1Database('DB'),triggers=[];
- const sql=(await Promise.all(['0001_initial.sql','0002_share_kind.sql'].map(file=>readFile(new URL('../migrations/'+file,import.meta.url),'utf8')))).join('\n').replace(/CREATE TRIGGER[\s\S]*?END;/g,trigger=>{triggers.push(trigger);return '';});
+ const sql=(await Promise.all(['0001_initial.sql','0002_share_kind.sql','0003_clipboard.sql'].map(file=>readFile(new URL('../migrations/'+file,import.meta.url),'utf8')))).join('\n').replace(/CREATE TRIGGER[\s\S]*?END;/g,trigger=>{triggers.push(trigger);return '';});
  for(const statement of [...sql.split(';').map(s=>s.trim()).filter(Boolean),...triggers])await db.prepare(statement.replace(/;$/,'')).run();
  const call=(path,method='GET',data,headers={})=>mf.dispatchFetch('http://share.test/api/v1/'+path,{method,headers:{Origin:'http://share.test',...headers},body:data===undefined?undefined:data instanceof Uint8Array?data:JSON.stringify(data)});
  const login=await call('admin/login','POST',{password:'bundled-worker-admin-password'});assert.equal(login.status,200,await login.clone().text());

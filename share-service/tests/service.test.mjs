@@ -7,7 +7,7 @@ import { createService } from '../server/service.mjs';
 const origin='https://share.test', password='test-admin-password-very-long';
 const sample=(assets=[])=>({format:1,title:'Example',markdown:'# Hello\n\nWorld',expiresAt:null,assets,appearance:{},inputs:{},results:[]});
 async function fixture(adapter='sqlite') {
-  const sqlite=new DatabaseSync(':memory:');for(const file of ['0001_initial.sql','0002_share_kind.sql'])sqlite.exec(await readFile(new URL('../migrations/'+file,import.meta.url),'utf8'));
+  const sqlite=new DatabaseSync(':memory:');for(const file of ['0001_initial.sql','0002_share_kind.sql','0003_clipboard.sql'])sqlite.exec(await readFile(new URL('../migrations/'+file,import.meta.url),'utf8'));
   const raw=sqliteDatabase(sqlite), map=new Map();
   const objects={put:async(k,b)=>map.set(k,{bytes:new Uint8Array(b),uploaded:Date.now()}),get:async k=>map.get(k)?.bytes||null,delete:async k=>map.delete(k),list:async()=>[...map].map(([key,o])=>({key,uploaded:o.uploaded}))};
   const db=adapter==='d1'?d1Database({prepare(sql){return{bind(...args){return {first:()=>raw.get(sql,args),all:async()=>({results:await raw.all(sql,args)}),run:async()=>({meta:await raw.run(sql,args)}),sql,args};}};},batch:async statements=>statements.every(s=>s.sql.startsWith('SELECT')) ? Promise.all(statements.map(async s=>({results:await raw.all(s.sql,s.args)}))) : (await raw.batch(statements.map(s=>[s.sql,s.args]))).map(meta=>({meta}))}):raw;
@@ -210,4 +210,59 @@ for(const adapter of ['sqlite','d1'])test(`${adapter}: folder validation, owners
   await f.admin(`shares/${share.id}`,'PUT',{status:'hidden'});assert.equal((await f.request('public/'+share.id)).status,404);assert.equal((await f.request(`public/${share.id}/assets/${uploaded.id}`)).status,404);
   await f.admin(`shares/${share.id}`,'PUT',{status:'active'});await f.db.run('UPDATE shares SET expires_at=? WHERE id=?',[Date.now()-1,share.id]);assert.equal((await f.request('public/'+share.id)).status,404);
   target.sqlite.close();f.sqlite.close();
+});
+
+for (const adapter of ['sqlite','d1']) test(adapter+': clipboard is private, admin deletion, expires',async()=>{
+  const f=await fixture(adapter), a=await f.create(), b=await f.create('B');
+  const call=(user,path='',method='GET',data)=>f.request('clipboard'+path,method,data,{Authorization:'Bearer '+user.key});
+  const entry={device:'desktop',content:'private',name:'photo.png',data:'AQID'};
+  assert.equal((await f.request('clipboard')).status,401);
+  assert.equal((await f.request('admin/clipboard/'+a.id)).status,401);
+  assert.equal((await call(a,'','POST',{...entry,name:'../bad'})).status,400);
+  const {id}=await (await call(a,'','POST',entry)).json();
+  const {items,version}=await (await call(a)).json();
+  assert.equal(items[0].content,'private');
+  assert.equal((await (await call(a,'?version='+version)).json()).items,undefined);
+  assert.deepEqual((await (await call(b)).json()).items,[]);
+  assert.equal((await call(b,'/'+id)).status,404);
+  assert.equal((await call(b,'/'+id,'DELETE')).status,404);
+  assert.equal((await f.request('public/'+id)).status,404);
+  const admin='clipboard/'+a.id;
+  assert.equal((await (await f.admin(admin)).json()).items[0].content,'private');
+  assert.equal((await (await f.admin(admin+'/'+id)).json()).data,entry.data);
+  assert.equal((await f.admin(admin,'POST',entry)).status,405);
+  assert.equal((await f.request('admin/'+admin+'/'+id,'DELETE')).status,401);
+  assert.equal((await f.request('admin/'+admin+'/'+id,'DELETE',undefined,{Cookie:f.cookie})).status,403);
+  assert.equal((await f.admin('clipboard/'+b.id+'/'+id,'DELETE')).status,404);
+  const second=await (await call(a,'','POST',entry)).json();
+  assert.equal((await f.admin(admin+'/'+second.id,'DELETE')).status,200);
+  assert.equal((await call(a,'/'+second.id)).status,404);
+  assert.equal(f.map.size,1);
+  assert.equal((await f.db.get("SELECT target FROM audit WHERE action='clipboard.delete'")).target,a.id+'/'+second.id);
+  for(const obj of f.map.values()) obj.uploaded=0;
+  await f.service.cleanup();
+  assert.equal((await call(a,'/'+id)).status,200);
+  await f.db.run('UPDATE clips SET created=0');
+  assert.equal((await call(a,'/'+id)).status,404);
+  await f.service.cleanup();
+  assert.equal(f.map.size,0);
+  f.sqlite.close();
+});
+
+test('clipboard enforces size and publisher limits, deletes files and rejects disabled keys',async()=>{
+  const f=await fixture(), user=await f.create();
+  const request=(suffix='',method='GET',data)=>f.request('clipboard'+suffix,method,data,{Authorization:'Bearer '+user.key});
+  const entry={device:'mobile',name:'file.txt',data:'AQID'};
+  assert.equal((await request('','POST',{device:'desktop',content:'字'.repeat(6000)})).status,413);
+  await f.db.run('UPDATE publishers SET max_bytes=3');
+  const {id}=await (await request('','POST',entry)).json();
+  assert.equal((await request('','POST',entry)).status,409);
+  assert.equal(f.map.size,1);
+  assert.equal((await request('/'+id,'DELETE')).status,200);
+  assert.equal(f.map.size,0);
+  assert.deepEqual((await (await request()).json()).items,[]);
+  await f.db.run('UPDATE publishers SET enabled=0');
+  assert.equal((await request()).status,401);
+  assert.equal((await request('','POST',entry)).status,401);
+  f.sqlite.close();
 });

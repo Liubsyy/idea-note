@@ -38,7 +38,7 @@ test('workerd D1/B2 and file-backed Node SQLite share the lifecycle and migrate 
   let node;
   t.after(async()=>{node?.close();await mf.dispose();await rm(dir,{recursive:true,force:true});});
   const binding=await mf.getD1Database('DB');
-  const migration=(await Promise.all(['0001_initial.sql','0002_share_kind.sql'].map(file=>readFile(new URL('../migrations/'+file,import.meta.url),'utf8')))).join('\n');
+  const migration=(await Promise.all(['0001_initial.sql','0002_share_kind.sql','0003_clipboard.sql'].map(file=>readFile(new URL('../migrations/'+file,import.meta.url),'utf8')))).join('\n');
   // D1 exec expects one statement per line; use SQLite-complete statements,
   // keeping the restore trigger's internal semicolon intact.
   const triggers=[];const regular=migration.replace(/CREATE TRIGGER[\s\S]*?END;/g,sql=>{triggers.push(sql);return '';});

@@ -1,3 +1,4 @@
+import { Clipboard } from "../clipboard/Clipboard";
 import { restoreArchive } from "./restore";
 import { downloadBackup } from "./backup";
 import { useEffect, useState } from 'react';
@@ -59,10 +60,11 @@ function Admin() {
   const act = async (action: () => Promise<unknown>, refreshAfter = true) => { setBusy(true); setError(''); try { await action(); if (refreshAfter) await refresh(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } };
   useEffect(() => { void refresh().catch(() => setLoggedIn(false)); }, []);
   if (!loggedIn) return <main className="login"><div className="brand">Idea Note <span>Share</span></div><h1>{tr('服务管理')}</h1><p>{tr('使用部署时配置的管理员密码登录。')}</p><form onSubmit={event => { event.preventDefault(); void act(() => api('admin/login', { method: 'POST', body: JSON.stringify({ password }) })); setPassword(''); }}><label>{tr('管理员密码')}<input autoComplete="current-password" type="password" required value={password} onChange={e => setPassword(e.target.value)} /></label><button className="primary" disabled={busy}>{tr('登录')}</button></form>{error && <p role="alert" className="error">{error}</p>}</main>;
-  return <div className="admin"><aside><div className="brand">Idea Note <span>Share</span></div><p>{tr('服务管理')}</p><nav>{[['shares','分享管理'],['keys','发布密钥'],['settings','服务设置'],['audit','操作日志'],['backup','备份迁移']].map(([id,label]) => <button key={id} className={section === id ? 'selected' : ''} onClick={() => setSection(id)}>{tr(label)}</button>)}</nav><button onClick={() => void act(async () => { await api('admin/logout', { method: 'POST' }); location.reload(); })}>{tr('退出登录')}</button></aside>
-    <main><header><h1>{tr({ shares:'分享管理', keys:'发布密钥', settings:'服务设置', audit:'操作日志', backup:'备份迁移' }[section] || section)}</h1><button disabled={busy} onClick={() => void act(refresh,false)}>{tr('刷新')}</button></header>
+  return <div className="admin"><aside><div className="brand">Idea Note <span>Share</span></div><p>{tr('服务管理')}</p><nav>{[['shares','分享管理'],['clipboard','云剪贴板'],['keys','发布密钥'],['settings','服务设置'],['audit','操作日志'],['backup','备份迁移']].map(([id,label]) => <button key={id} className={section === id ? 'selected' : ''} onClick={() => setSection(id)}>{tr(label)}</button>)}</nav><button onClick={() => void act(async () => { await api('admin/logout', { method: 'POST' }); location.reload(); })}>{tr('退出登录')}</button></aside>
+    <main><header><h1>{tr({ shares:'分享管理', clipboard:'云剪贴板', keys:'发布密钥', settings:'服务设置', audit:'操作日志', backup:'备份迁移' }[section] || section)}</h1><button disabled={busy} onClick={() => void act(refresh,false)}>{tr('刷新')}</button></header>
       {error && <p role="alert" className="error">{error}</p>}
       {overview && <div className="metrics"><div><span>{tr('分享总数')}</span><strong>{overview.shares.count}</strong></div><div><span>{tr('分享内容用量')}</span><strong>{size(overview.shares.bytes)}</strong></div><div><span>{tr('附件存储用量')}</span><strong>{size(overview.storage.bytes)}</strong></div><div><span>{tr('发布者')}</span><strong>{overview.publishers.count}</strong></div></div>}
+      {section === 'clipboard' && <AdminClipboard publishers={publishers} />}
       {section === 'shares' && <><form className="actions" onSubmit={e => { e.preventDefault(); setOffset(0); void act(async () => setShares(await api<Share[]>(`admin/shares?q=${encodeURIComponent(query)}`)),false); }}><input placeholder={tr('搜索标题或分享 ID')} value={query} onChange={e => setQuery(e.target.value)} /><button>{tr('搜索')}</button></form><div className="table-wrap"><table><thead><tr>{['标题','类型','状态','大小','更新时间','操作'].map(t => <th key={t}>{tr(t)}</th>)}</tr></thead><tbody>{shares.map(s => <tr key={s.id}><td><a href={'/share/' + s.id} target="_blank" rel="noreferrer">{s.title}</a><small>{s.id}<br />{publishers.find(p => p.id === s.owner)?.name || s.owner}</small></td><td>{s.kind ? tr(s.kind === 'folder' ? '文件夹' : '笔记') : '—'}</td><td>{s.status}{s.expiresAt && <small>{tr('到期')} {date(s.expiresAt)}</small>}</td><td>{size(s.bytes)}</td><td>{date(s.updatedAt)}</td><td><div className="actions"><button disabled={busy} onClick={() => setPreview(s.id)}>{tr('预览')}</button>{s.status==='active'&&(s.expiresAt===null||s.expiresAt>Date.now())&&<button disabled={busy} onClick={()=>setQrShareId(s.id)}>{tr('二维码')}</button>}<button disabled={busy} onClick={() => void act(() => api('admin/shares/' + s.id, { method: 'PUT', body: JSON.stringify({ status: s.status === 'active' ? 'hidden' : 'active' }) }))}>{tr(s.status === 'active' ? '下架' : '恢复')}</button><button className="danger" disabled={busy} onClick={() => { if (confirm(tr('永久删除该分享？'))) void act(() => api('admin/shares/' + s.id, { method: 'DELETE' })); }}>{tr('删除')}</button></div></td></tr>)}</tbody></table></div><div className="actions"><button disabled={!offset || busy} onClick={() => { const n = Math.max(0, offset - 100); setOffset(n); void act(async () => setShares(await api<Share[]>(`admin/shares?q=${encodeURIComponent(query)}&offset=${n}`)),false); }}>{tr('上一页')}</button><button disabled={shares.length < 100 || busy} onClick={() => { const n = offset + 100; setOffset(n); void act(async () => setShares(await api<Share[]>(`admin/shares?q=${encodeURIComponent(query)}&offset=${n}`)),false); }}>{tr('下一页')}</button></div></>}
       {section === 'keys' && <><form className="actions" onSubmit={e => { e.preventDefault(); void act(async () => { const result = await api<{key: string}>('admin/publishers', { method:'POST', body:JSON.stringify({name}) }); setNewKey(result.key); setName(''); }); }}><input required maxLength={100} placeholder={tr('发布者名称')} value={name} onChange={e => setName(e.target.value)} /><button className="primary" disabled={busy}>{tr('签发密钥')}</button></form>{newKey && <div className="key-card"><strong>{tr('密钥仅显示一次，请立即保存。')}</strong><code>{newKey}</code><div className="actions"><button onClick={() => void navigator.clipboard.writeText(newKey)}>{tr('复制')}</button><button onClick={() => setNewKey('')}>{tr('关闭')}</button></div></div>}{publishers.map(p => <PublisherCard key={p.id} publisher={p} busy={busy} save={draft => act(() => api('admin/publishers/' + p.id, {method:'PUT',body:JSON.stringify(draft)}))} reset={() => void act(async () => { const result = await api<{key: string}>(`admin/publishers/${p.id}/reset`, {method:'POST'}); setNewKey(result.key); })} unpublish={() => { if (confirm(tr('下架该发布者的全部分享？'))) void act(() => api(`admin/publishers/${p.id}/unpublish`, {method:'POST'})); }} />)}</>}
       {section === 'settings' && overview && <SettingsForm value={overview.settings} busy={busy} onSave={value => void act(() => api('admin/settings', {method:'PUT', body:JSON.stringify(value)}))} />}
@@ -80,3 +82,27 @@ function SettingsForm({value,busy,onSave}:{value:Settings;busy:boolean;onSave(va
 }
 function Landing() { return <main className="empty"><div className="brand">Idea Note <span>Share</span></div><h1>{tr('把笔记分享出去')}</h1><p>{tr('在 Idea Note 中配置服务地址和发布密钥，即可分享 Markdown 笔记。')}</p></main>; }
 createRoot(document.getElementById('root')!).render(location.pathname.startsWith('/share/') ? <ReadingPage /> : location.pathname.startsWith('/admin/preview/') ? <AdminPreview /> : location.pathname.startsWith('/admin') ? <Admin /> : <Landing />);
+
+function AdminClipboard({publishers}:{publishers:Publisher[]}) {
+  const [owner,setOwner]=useState("");
+  return <>
+    <label>发布者
+      <select value={owner} onChange={e=>setOwner(e.target.value)}>
+        <option value="">{tr("选择发布者查看记录")}</option>
+        {publishers.map(p=><option key={p.id} value={p.id}>{p.name} · {p.id.slice(0,8)}</option>)}
+      </select>
+    </label>
+    {owner && <Clipboard tr={tr} device="admin" key={owner} transport={fetch}
+      ownerLabel={publishers.find(p=>p.id===owner)?.name+" · "+owner.slice(0,8)}
+      copy={text=>navigator.clipboard.writeText(text)}
+      connect={async()=>({url:"/api/v1/admin/clipboard/"+owner})}
+      save={async(name,bytes)=>{
+        const link=document.createElement("a");
+        link.href=URL.createObjectURL(new Blob([new Uint8Array(bytes)]));
+        link.download=name;
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+        return tr("已请求下载");
+      }}/>}
+  </>;
+}

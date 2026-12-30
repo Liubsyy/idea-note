@@ -70,6 +70,7 @@ export type Screen =
   | { kind: "settings" }
   /** 分享服务和我的分享。 */
   | { kind: "shares" }
+  | { kind: "clipboard"; path: string }
   /** 笔记助手。显示哪次对话由 useChatStore 决定。 */
   | { kind: "chat" }
   /** 助手的模型；id 是空的时候是添加。 */
