@@ -4,19 +4,33 @@
 
 **简体中文**
 
+**【新增功能】**
+
+- 新增 iOS 和 Android 移动端，支持离线编辑 Markdown 笔记、通过 Git 与桌面端同步、运行 JavaScript 和 Python 代码块，以及使用 AI 笔记助手。
+- 新增私人云剪贴板。电脑和手机配置相同的分享服务地址和发布密钥后，可互传文本、图片和文件。桌面端悬浮框可拖动并记住位置，支持将文本插入当前笔记。
 - 新增项目标签，可在同一窗口切换多个项目，支持拖拽拆分与合并窗口。
+
+**【优化与修复】**
+
+- 优化实时预览，光标进入行内代码、加粗文字或链接时，仅显示该元素的源码。
+- 调整行内文件链接的样式，使其与正文对齐。鼠标悬停时，源码按钮显示在链接内。
 - 修复编辑器搜索时行内代码高亮被遮挡、命中前后出现间隙的问题。
 - 修复搜索词命中表格内链接地址时单元格显示错乱的问题。
-- 优化实时预览：行内代码、加粗、链接等只在光标进入时显示源码，不再整行展开。
-- 优化句中文件链接样式：更轻量、与正文对齐，源码按钮悬停时显示在链接内。
 
 **English**
 
+**【New features】**
+
+- Added iOS and Android apps with offline Markdown editing, Git sync with the desktop app, JavaScript and Python code execution, and the AI note assistant.
+- Added a private cloud clipboard for sending text, images, and files between computers and phones configured with the same sharing service URL and publishing key. The floating desktop panel remembers its position and lets you insert text into the current note.
 - Added project tabs to switch between projects in one window, with drag to split or merge windows.
+
+**【Improvements and fixes】**
+
+- Live preview now reveals Markdown only for the element under the cursor, such as inline code, bold text, or a link.
+- Refined inline file links to align with the surrounding text and show the source button inside the link on hover.
 - Fixed editor search highlights being hidden inside inline code and leaving gaps around the match.
 - Fixed table cells rendering garbled when a search term matched a link URL.
-- Improved live preview: inline code, bold, links, etc. reveal their source only when the cursor enters them, instead of the whole line.
-- Refined file links inside sentences: lighter, aligned with the text, with the source button shown inside the link on hover.
 
 ## 1.3.0
 
