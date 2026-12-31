@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Copy, Download, Image, Paperclip, RefreshCw, Send, TextCursorInput, Trash2 } from "lucide-react";
 import "./clipboard.css";
 
@@ -12,7 +12,9 @@ type Props = {
   connect:()=>Promise<{url:string;key?:string}>;
   transport:Transport;
   copy?:(text:string)=>Promise<void>;
-  insert?:(text:string)=>void;
+  insert?:(text:string)=>void|Promise<void>;
+  windowActions?:ReactNode;
+  refreshKey?:number;
   save:(name:string,bytes:Uint8Array)=>Promise<string>;
 };
 const imageType = (name:string) => /\.(png|jpg|jpeg|webp|gif)$/i.exec(name)?.[1].toLowerCase();
@@ -24,7 +26,7 @@ function encode(file:File) {
     reader.readAsDataURL(file);
   });
 }
-export function Clipboard({ownerLabel,tr=(key)=>key,device,connect,transport,copy,insert,save}:Props) {
+export function Clipboard({windowActions,refreshKey,ownerLabel,tr=(key)=>key,device,connect,transport,copy,insert,save}:Props) {
   const admin=device==="admin";
   const [items,setItems]=useState<Clip[]>([]);
   const [filter,setFilter]=useState(0);
@@ -73,9 +75,10 @@ export function Clipboard({ownerLabel,tr=(key)=>key,device,connect,transport,cop
     finally{if(manual)setRefreshing(false);}
   }
   useEffect(()=>{
+    setPendingClear([]);setDeleting("");setMessage("");setRefreshing(false);
     void refresh();
     return () => { ++serial.current; };
-  },[]);
+  },[refreshKey]);
   async function act(fn:()=>Promise<string>){
     setBusy(true);setMessage("");
     try{setMessage(await fn());}catch(e){setMessage(String(e));}finally{setBusy(false);}
@@ -137,8 +140,8 @@ export function Clipboard({ownerLabel,tr=(key)=>key,device,connect,transport,cop
   </div>;
   const rows=items.filter(x=>!filter||filter===(!x.name?1:imageType(x.name)?2:3));
   return <div className={"cloud-clip clip-"+device}>
-    <div className="clip-actions" data-clip-title>
-      <b>{tr(admin?"记录":"云剪贴板")}</b>
+    <div className="clip-actions" data-clip-title data-tauri-drag-region={windowActions ? "" : undefined}>
+      <b data-tauri-drag-region={windowActions ? "" : undefined}>{tr(admin?"记录":"云剪贴板")}</b>
       <button disabled={busy||refreshing} onClick={()=>void refresh(true)}>
         <RefreshCw size={15}/>{tr(refreshing?"刷新中…":"刷新")}
       </button>
@@ -146,6 +149,7 @@ export function Clipboard({ownerLabel,tr=(key)=>key,device,connect,transport,cop
         onClick={()=>{setMessage("");setDeleting("");setPendingClear(items.map(item=>item.id));}}>
         <Trash2 size={15}/>{tr("全部删除")}
       </button>
+      {windowActions}
     </div>
     {status!==tr("已同步")&&<small role="status">{status}</small>}
     {!!pendingClear.length&&<div className="clip-confirm" role="alert" aria-live="polite">
@@ -172,7 +176,7 @@ export function Clipboard({ownerLabel,tr=(key)=>key,device,connect,transport,cop
         <small>{tr(x.device==="mobile"?"手机":"电脑")} · {new Date(x.created).toLocaleString()}</small>
         <div className="clip-actions">
           {x.content&&copy&&<button disabled={busy} onClick={()=>void act(async()=>{await copy(x.content);return tr("已复制");})}><Copy size={15}/>{tr("复制")}</button>}
-          {x.content&&insert&&<button disabled={busy} onClick={()=>void act(async()=>{insert(x.content);return tr("已插入");})}><TextCursorInput size={15}/>{tr("插入")}</button>}
+          {x.content&&insert&&<button disabled={busy} onClick={()=>void act(async()=>{await insert(x.content);return tr("已插入");})}><TextCursorInput size={15}/>{tr("插入")}</button>}
           {mime&&<button disabled={busy} onClick={()=>void act(async()=>{
             setPreview(preview.id===x.id?{id:"",src:""}:{id:x.id,src:"data:image/"+(mime==="jpg"?"jpeg":mime)+";base64,"+await data()});return "";
           })}>{tr(preview.id===x.id?"收起":"预览")}</button>}

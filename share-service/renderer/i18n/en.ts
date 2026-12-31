@@ -7,6 +7,8 @@ export default {
   "全部删除": "Delete all",
   "已刷新": "Refreshed",
   "刷新中…": "Refreshing…",
+  "固定浮窗": "Pin window",
+  "取消固定": "Unpin window",
   "云剪贴板": "Cloud clipboard",
   "已同步": "Synced",
   "连接中…": "Connecting…",

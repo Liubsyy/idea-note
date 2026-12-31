@@ -545,7 +545,6 @@ body {
 
 .cloud-clip.clip-desktop { flex: 1; overflow-y: auto; }
 .clip-desktop [data-clip-title] {
-  padding-right: 32px;
   justify-content: space-between;
   cursor: grab;
   touch-action: none;
@@ -556,5 +555,5 @@ body {
   margin-right: 6px;
   color: var(--text-muted);
 }
-.clip-dragging, .clip-dragging [data-clip-title] { cursor: grabbing; }
+.clip-desktop [data-clip-title]:active { cursor: grabbing; }
 .cloud-clip.clip-desktop .clip-list { overflow-y: auto; flex: 1 0 90px; }

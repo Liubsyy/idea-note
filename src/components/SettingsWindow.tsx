@@ -598,7 +598,7 @@ function readSyncContext(): { ws: string | null; src: string } {
 async function prepareVaultRotation(workspace: string, operation: string) {
   const targets = (await getAllWebviewWindows())
     .map((window) => window.label)
-    .filter((label) => label !== "settings");
+    .filter((label) => label === "main" || label.startsWith("main-"));
   if (targets.length === 0) throw tr("找不到主窗口，请重新打开工作区后再试。");
 
   const expected = new Set(targets);

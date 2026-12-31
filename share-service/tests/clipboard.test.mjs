@@ -29,9 +29,9 @@ test('desktop sends, mobile copies, administrator can copy and delete', async ()
     assert.equal(reads,before);
     assert.deepEqual(timers,[]);
   }
-  const render=device=>React.act(async()=>{
+  const render=(device,refreshKey=0)=>React.act(async()=>{
     root.render(jsx.jsx(exports.Clipboard,{
-      device,connect:async()=>({url:'https://example.test',key:'sample'}),
+      device,refreshKey,windowActions:device==='desktop'?jsx.jsx('button',{'aria-label':'Pin'}):null,connect:async()=>({url:'https://example.test',key:'sample'}),
       ownerLabel:device==='admin'?'Alice':undefined,copy:async text=>{copied=text;},
       transport:async(_url,init)=>{
         assert.equal(init.headers.Authorization,device==='admin'?undefined:'Bearer sample');
@@ -55,8 +55,14 @@ test('desktop sends, mobile copies, administrator can copy and delete', async ()
       Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(input,'<b>private</b>');
       input.dispatchEvent(new window.Event('input',{bubbles:true}));
     });
+    const beforeReopen=reads;
+    await render('desktop',1);
+    assert.equal(reads,beforeReopen+1);
+    assert.equal(document.querySelector('textarea').value,'<b>private</b>');
+    assert.ok(document.querySelector('[data-tauri-drag-region] [aria-label="Pin"]'));
     await React.act(async()=>document.querySelector('.clip-send').click());
     await render('mobile');
+    assert.equal(document.querySelector('[data-tauri-drag-region]'),null);
     await React.act(async()=>document.querySelector('.clip-row button').click());
     assert.equal(copied,'<b>private</b>');
     await render('admin');

@@ -9,6 +9,7 @@ import {
 } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { PhysicalPosition } from "@tauri-apps/api/dpi";
+import { listenForClipboardInsert, rememberClipboardEditor } from "./lib/clipboardWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 
@@ -328,10 +329,16 @@ function App() {
   // prompt when there are unsaved edits). No filesystem watcher, so focus is the
   // trigger. Runs in every editor window (App doesn't mount in the settings one).
   useEffect(() => {
+    const insert = listenForClipboardInsert();
+    if (document.hasFocus()) rememberClipboardEditor();
     const unlisten = getCurrentWindow().onFocusChanged(({ payload: focused }) => {
-      if (focused) void useAppStore.getState().checkExternalChange();
+      if (focused) {
+        rememberClipboardEditor();
+        void useAppStore.getState().checkExternalChange();
+      }
     });
     return () => {
+      insert.then((fn) => fn());
       unlisten.then((fn) => fn());
     };
   }, []);

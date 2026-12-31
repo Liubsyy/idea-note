@@ -1,6 +1,6 @@
 import { tr } from "../../i18n/core.ts";
 import { useLanguage } from "../../i18n/react";
-import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
   AppWindow,
@@ -57,7 +57,7 @@ import { ShareDialog } from "../ShareDialog";
 import { FileTree } from "./FileTree";
 import { NotesTree } from "./NotesTree";
 import { OutlinePanel } from "./OutlinePanel";
-import { CloudClipboard } from "./CloudClipboard";
+import { openClipboardWindow } from "../../lib/clipboardWindow";
 import { SearchPanel } from "./SearchPanel";
 import { ZoomScrollbar, scrollbarReservesGutter } from "./ZoomScrollbar";
 import { isMac } from "../../lib/platform";
@@ -822,7 +822,11 @@ export function Sidebar() {
           )}
         </span>
         <div className="flex shrink-0 items-center gap-0.5">
-          <ClipboardPopover />
+          <IconButton title={tr("云剪贴板")} onClick={() => {
+            void openClipboardWindow().catch(error => window.alert(String(error)));
+          }}>
+            <ClipboardList size={15} />
+          </IconButton>
           <ExportMenu />
           <IconButton title={tr("设置")} onClick={openSettings}>
             <Settings size={15} />
@@ -1130,111 +1134,6 @@ export function Sidebar() {
       )}
     </div>
   );
-}
-
-function ClipboardPopover() {
-  const trigger = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const title = tr("云剪贴板");
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    const anchor = trigger.current!;
-    const box = panel.current!;
-    const key = "idea-note.clipboard-position";
-    let saved: { x: number; y: number } | undefined;
-    try {
-      const point = JSON.parse(localStorage.getItem(key) ?? "null");
-      if (Number.isFinite(point?.x) && Number.isFinite(point?.y)) saved = point;
-    } catch { /* Keep the default location when storage is unavailable. */ }
-
-    const place = (x: number, y: number) => {
-      const left = Math.max(8, Math.min(x, window.innerWidth - box.offsetWidth - 8));
-      const top = Math.max(8, Math.min(y, window.innerHeight - box.offsetHeight - 8));
-      box.style.left = left + "px";
-      box.style.top = top + "px";
-      return { x: left, y: top };
-    };
-    const position = () => {
-      const rect = anchor.getBoundingClientRect();
-      box.style.maxHeight = Math.max(0, saved ? window.innerHeight - 16 : rect.top - 20) + "px";
-      if (saved) place(saved.x, saved.y);
-      else place(rect.right - box.offsetWidth, rect.top - box.offsetHeight - 8);
-    };
-
-    let drag: { id: number; dx: number; dy: number } | undefined;
-    const start = (event: PointerEvent) => {
-      const target = event.target as Element;
-      if (drag || event.button !== 0 || !target.closest("[data-clip-title]") || target.closest("button")) return;
-      event.preventDefault();
-      const rect = box.getBoundingClientRect();
-      drag = { id: event.pointerId, dx: event.clientX - rect.left, dy: event.clientY - rect.top };
-      box.setPointerCapture(event.pointerId);
-      box.classList.add("clip-dragging");
-    };
-    const move = (event: PointerEvent) => {
-      if (drag?.id !== event.pointerId) return;
-      box.style.maxHeight = Math.max(0, window.innerHeight - 16) + "px";
-      saved = place(event.clientX - drag.dx, event.clientY - drag.dy);
-    };
-    const finish = (event: PointerEvent) => {
-      if (drag?.id !== event.pointerId) return;
-      drag = undefined;
-      box.classList.remove("clip-dragging");
-      if (saved) {
-        try { localStorage.setItem(key, JSON.stringify(saved)); } catch { /* Storage disabled. */ }
-      }
-    };
-    box.addEventListener("pointerdown", start);
-    box.addEventListener("pointermove", move);
-    box.addEventListener("lostpointercapture", finish);
-    const outside = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (!box.contains(target) && !anchor.contains(target)) setOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.stopPropagation();
-      setOpen(false);
-      anchor.focus();
-    };
-    position();
-    box.querySelector("textarea")?.focus();
-    const observer = new ResizeObserver(position);
-    observer.observe(anchor.parentElement!.parentElement!);
-    window.addEventListener("resize", position);
-    window.addEventListener("pointerdown", outside, true);
-    window.addEventListener("keydown", escape, true);
-    return () => {
-      box.removeEventListener("pointerdown", start);
-      box.removeEventListener("pointermove", move);
-      box.removeEventListener("lostpointercapture", finish);
-      observer.disconnect();
-      window.removeEventListener("resize", position);
-      window.removeEventListener("pointerdown", outside, true);
-      window.removeEventListener("keydown", escape, true);
-    };
-  }, [open]);
-
-  return <>
-    <button ref={trigger} title={title} aria-label={title} aria-haspopup="dialog" aria-expanded={open}
-      className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--hover)] hover:text-[var(--text)] aria-expanded:bg-[var(--hover)] aria-expanded:text-[var(--accent)]"
-      onClick={() => setOpen(value => !value)}>
-      <ClipboardList size={15} />
-    </button>
-    {open && createPortal(
-      <div ref={panel} role="dialog" aria-label={title}
-        className="fixed z-[70] flex flex-col overflow-hidden rounded-xl p-1"
-        style={{ width: "min(380px, calc(100vw - 16px))", height: 520, background: "var(--bg)",
-          border: "1px solid var(--border)", boxShadow: "0 8px 28px var(--shadow)" }}>
-        <button className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--hover)]"
-          aria-label={tr("关闭")} onClick={() => { setOpen(false); trigger.current?.focus(); }}>
-          <X size={16} />
-        </button>
-        <CloudClipboard />
-      </div>, document.body)}
-  </>;
 }
 
 function IconButton({

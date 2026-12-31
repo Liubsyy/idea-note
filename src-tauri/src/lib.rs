@@ -131,6 +131,17 @@ pub fn run() {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 use tauri::Manager;
                 window.state::<html_preview::PreviewState>().remove_owner(window.label());
+                // A hidden clipboard must not keep the app alive after the last editor exits.
+                if project_tabs::is_project_window(window.label()) {
+                    let windows = window.app_handle().webview_windows();
+                    if !windows.keys().any(|label| {
+                        label != window.label() && project_tabs::is_project_window(label)
+                    }) {
+                        if let Some(clipboard) = windows.get("clipboard") {
+                            let _ = clipboard.close();
+                        }
+                    }
+                }
             }
             project_tabs::on_window_event(window, event);
         })

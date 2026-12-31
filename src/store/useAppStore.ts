@@ -1523,9 +1523,9 @@ function applySidebarSettings(
   );
 }
 
-let isSettingsWindow = false;
+let isUtilityWindow = false;
 try {
-  isSettingsWindow = getCurrentWindow().label === SETTINGS_WINDOW;
+  isUtilityWindow = [SETTINGS_WINDOW, "clipboard"].includes(getCurrentWindow().label);
 } catch {
   // Not in a Tauri context (e.g. plain browser) — treat it as a main window.
 }
@@ -1625,7 +1625,7 @@ async function captureDiskStat(path: string): Promise<void> {
 }
 
 /**
- * Create another editor window and return its label. Every non-"settings"
+ * Create another editor window and return its label. Every main or main-N
  * window renders the full app (main.tsx branches on the label), so a fresh
  * "main-N" label is all it needs. Reuse the lowest free N so the window-state
  * plugin restores the position a closed window of that slot was last left at.
@@ -3944,7 +3944,7 @@ listen(CODE_RUNNERS_EVENT, () => {
 
 // Remote-sync requests from the settings window. Each event names its target
 // main window, so only that window acts (the settings window never syncs).
-if (!isSettingsWindow) {
+if (!isUtilityWindow) {
   const myLabel = (() => {
     try {
       return getCurrentWindow().label;
